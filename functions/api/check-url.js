@@ -63,17 +63,22 @@ export async function onRequestPost({ request, env }) {
   const endpoint = new URL("https://safebrowsing.googleapis.com/v5/urls:search");
   endpoint.searchParams.set("key", env.GOOGLE_SAFE_BROWSING_API_KEY);
   endpoint.searchParams.append("urls", url.href);
+  let response;
   try {
-    const response = await fetch(endpoint, { signal: AbortSignal.timeout(8000), headers: { Accept: "application/json" } });
-    if (!response.ok) {
-      const error = [400, 403].includes(response.status) ? "api_key_rejected" : response.status === 429 ? "quota_exceeded" : "threat_service_error";
-      return json({ status: "unavailable", error }, 502);
-    }
-    const data = await response.json();
-    const threat = Array.isArray(data.threats) ? data.threats[0] : undefined;
-    if (threat) return json({ status: "threat", threatTypes: threat.threatTypes || [] });
-    return json({ status: "no_match" });
-  } catch {
-    return json({ status: "unavailable", error: "threat_service_unreachable" }, 502);
+    response = await fetch(endpoint, { signal: AbortSignal.timeout(8000), headers: { Accept: "application/json" } });
+  } catch (error) {
+    const reason = error?.name === "TimeoutError" || error?.name === "AbortError" ? "timeout" : "network";
+    return json({ status: "unavailable", error: "threat_service_unreachable", reason }, 502);
   }
+  if (!response.ok) {
+    const error = [400, 403].includes(response.status) ? "api_key_rejected" : response.status === 429 ? "quota_exceeded" : "threat_service_error";
+    return json({ status: "unavailable", error }, 502);
+  }
+
+  let data;
+  try { data = await response.json(); }
+  catch { return json({ status: "unavailable", error: "invalid_upstream_response" }, 502); }
+  const threat = Array.isArray(data.threats) ? data.threats[0] : undefined;
+  if (threat) return json({ status: "threat", threatTypes: threat.threatTypes || [] });
+  return json({ status: "no_match" });
 }

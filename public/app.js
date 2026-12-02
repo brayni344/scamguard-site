@@ -91,7 +91,7 @@ function assessUrl(raw) {
   const highRisk = invalidHost || url.username || url.password || isIp || suspiciousExtensions.test(url.pathname);
   const level = highRisk ? "danger" : reasons.length ? "warn" : "unknown";
   const title = level === "danger" ? (invalidHost ? "Домен некорректен — не открывайте ссылку" : "Обнаружены опасные признаки") : level === "warn" ? "Ссылка выглядит подозрительно" : "Безопасность не подтверждена";
-  if (level === "unknown") reasons.push("Локальные признаки риска не найдены, но список известных вредоносных сайтов не подключён. Это не означает, что ссылка безопасна.");
+  if (level === "unknown") reasons.push("Локальная проверка не обнаружила очевидных подозрительных признаков. Это не подтверждает безопасность ссылки.");
   else reasons.push("Это предварительный анализ признаков; без актуальной базы угроз нельзя подтвердить, что сайт вредоносный или безопасный.");
   return { level, title, reasons, meta: `Домен: ${host}` };
 }
@@ -139,8 +139,8 @@ $("#link-form").addEventListener("submit", async (event) => {
       ];
       renderResult(output, "danger", "Найдена в базе угроз", details, result.meta);
     } else if (report.status === "no_match") {
-      const details = [...result.reasons, "Google Safe Browsing не нашёл совпадений в своих списках. Это не доказывает безопасность сайта: новые угрозы и другие типы риска могут отсутствовать в базе."];
-      renderResult(output, "unknown", "Совпадений в базе не найдено", details, result.meta);
+      const details = [...result.reasons, "Google Safe Browsing выполнил проверку и не нашёл адрес в списках известных угроз. Это положительный результат, но он не гарантирует, что сайт безопасен: новые угрозы могут ещё не попасть в базу."];
+      renderResult(output, "safe", "В базе известных угроз совпадений нет", details, result.meta);
     } else {
       const explanations = {
         api_not_configured: "Google Safe Browsing пока не настроен. Добавьте GOOGLE_SAFE_BROWSING_API_KEY как Secret в Cloudflare Pages и перезапустите публикацию.",

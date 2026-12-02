@@ -1,0 +1,46 @@
+function json(body, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff"
+    }
+  });
+}
+
+function parsePublicWebUrl(value) {
+  let url;
+  try { url = new URL(value); } catch { return null; }
+  if (!/^https?:$/.test(url.protocol) || !url.hostname || url.username || url.password) return null;
+  const host = url.hostname.toLowerCase().replace(/\.$/, "");
+  if (host.startsWith("[") && host.endsWith("]")) return null;
+  const labels = host.split(".");
+  if (labels.some((label) => label.length > 63 || !/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/i.test(label))) return null;
+  return url;
+}
+
+export async function onRequestPost({ request, env }) {
+  if (!env.GOOGLE_SAFE_BROWSING_API_KEY) return json({ status: "unavailable", error: "api_not_configured" }, 503);
+  const length = Number(request.headers.get("content-length") || 0);
+  if (length > 8192) return json({ status: "unavailable", error: "request_too_large" }, 413);
+
+  let input;
+  try { input = await request.json(); } catch { return json({ status: "unavailable", error: "invalid_json" }, 400); }
+  const url = parsePublicWebUrl(input?.url);
+  if (!url) return json({ status: "unavailable", error: "invalid_url" }, 400);
+
+  const endpoint = new URL("https://safebrowsing.googleapis.com/v5/urls:search");
+  endpoint.searchParams.set("key", env.GOOGLE_SAFE_BROWSING_API_KEY);
+  endpoint.searchParams.append("urls", url.href);
+  try {
+    const response = await fetch(endpoint, { signal: AbortSignal.timeout(8000), headers: { Accept: "application/json" } });
+    if (!response.ok) return json({ status: "unavailable", error: "threat_service_error" }, 502);
+    const data = await response.json();
+    const threat = Array.isArray(data.threats) ? data.threats[0] : undefined;
+    if (threat) return json({ status: "threat", threatTypes: threat.threatTypes || [] });
+    return json({ status: "no_match" });
+  } catch {
+    return json({ status: "unavailable", error: "threat_service_unreachable" }, 502);
+  }
+}

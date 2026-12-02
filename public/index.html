@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css?v=20261203">
-  <script src="app.js" defer></script>
+  <script src="app.js?v=20261203" defer></script>
 </head>
 <body>
   <div class="ambient ambient-one"></div><div class="ambient ambient-two"></div>
@@ -55,6 +55,7 @@
           <label class="field-label" for="url-input">Вставьте ссылку для предварительной проверки</label>
           <div class="input-row"><span class="input-symbol">⌁</span><input id="url-input" type="text" inputmode="url" autocomplete="url" placeholder="https://example.com" spellcheck="false"><button class="scan-button" type="submit">Проверить ссылку <span>→</span></button></div>
           <button class="demo-link" id="demo-link" type="button">Заполнить пример подозрительной ссылки <span>↗</span></button>
+          <button class="demo-link demo-link-secondary" id="google-test-link" type="button">Заполнить официальную тестовую ссылку Google Safe Browsing <span>↗</span></button>
           <label class="online-check"><input id="online-check" type="checkbox"><span>Дополнительно проверить по базе Google Safe Browsing</span></label>
           <p class="input-help"><span class="info-icon">i</span> При онлайн-проверке URL отправляется Google. Не проверяйте ссылки с паролями, токенами и личными данными.</p>
         </form>

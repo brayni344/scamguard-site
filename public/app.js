@@ -13,6 +13,18 @@ tabs.forEach((tab) => tab.addEventListener("click", () => {
   Object.entries(panels).forEach(([name, panel]) => { panel.hidden = name !== selected; });
 }));
 
+tabs.forEach((tab, index) => tab.addEventListener("keydown", (event) => {
+  let nextIndex;
+  if (event.key === "ArrowRight") nextIndex = (index + 1) % tabs.length;
+  else if (event.key === "ArrowLeft") nextIndex = (index - 1 + tabs.length) % tabs.length;
+  else if (event.key === "Home") nextIndex = 0;
+  else if (event.key === "End") nextIndex = tabs.length - 1;
+  else return;
+  event.preventDefault();
+  tabs[nextIndex].focus();
+  tabs[nextIndex].click();
+}));
+
 function renderResult(element, kind, title, details, meta = "") {
   element.className = `result ${kind}`;
   element.replaceChildren();
@@ -97,6 +109,15 @@ $("#link-form").addEventListener("submit", async (event) => {
   button.disabled = true;
   button.firstChild.textContent = "Проверяем… ";
   try {
+    if (location.hostname.endsWith(".github.io")) {
+      renderResult(output, "unknown", "Для онлайн-проверки нужен сервер", [
+        ...result.reasons,
+        "Эта версия открыта на GitHub Pages. Он размещает только статические файлы и не запускает серверную функцию Google Safe Browsing.",
+        "Чтобы включить проверку по базе угроз, разверните проект на Cloudflare Pages и добавьте GOOGLE_SAFE_BROWSING_API_KEY в Secrets. Пока адрес не проверен по онлайн-базе — не считайте его безопасным."
+      ], result.meta);
+      return;
+    }
+
     const response = await fetch("/api/check-url", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -121,9 +142,13 @@ $("#link-form").addEventListener("submit", async (event) => {
       const details = [...result.reasons, "Google Safe Browsing не нашёл совпадений в своих списках. Это не доказывает безопасность сайта: новые угрозы и другие типы риска могут отсутствовать в базе."];
       renderResult(output, "unknown", "Совпадений в базе не найдено", details, result.meta);
     } else {
-      const explanation = report.error === "api_not_configured"
-        ? "Онлайн-база не настроена. Запустите сайт с ключом Google Safe Browsing; пока можно анализировать только формат адреса."
-        : "Не удалось получить ответ от базы угроз. Результат неизвестен — повторите позже и не считайте ссылку безопасной.";
+      const explanations = {
+        api_not_configured: "Google Safe Browsing пока не настроен. Добавьте GOOGLE_SAFE_BROWSING_API_KEY как Secret в Cloudflare Pages и перезапустите публикацию.",
+        api_key_rejected: "Google отклонил API-ключ. Проверьте, что Safe Browsing API включён, а ключ верно ограничен и сохранён в Cloudflare Secrets.",
+        quota_exceeded: "Исчерпан доступный лимит запросов Google Safe Browsing. Попробуйте позже и проверьте квоты проекта Google Cloud.",
+        request_too_large: "Запрос слишком большой. Уменьшите адрес и попробуйте снова."
+      };
+      const explanation = explanations[report.error] || "Не удалось получить ответ от базы угроз. Результат неизвестен — повторите позже и не считайте ссылку безопасной.";
       renderResult(output, result.level === "warn" ? "warn" : "unknown", "Безопасность не подтверждена", [...result.reasons, explanation], result.meta);
     }
   } catch {
@@ -136,6 +161,13 @@ $("#link-form").addEventListener("submit", async (event) => {
 
 $("#demo-link").addEventListener("click", () => {
   $("#url-input").value = "https://naebalovo,virus.com/po-seti/backrooms_escape_together";
+  $("#online-check").checked = false;
+  $("#link-result").hidden = true;
+  $("#url-input").focus();
+});
+
+$("#google-test-link").addEventListener("click", () => {
+  $("#url-input").value = "https://testsafebrowsing.appspot.com/s/phishing.html";
   $("#online-check").checked = false;
   $("#link-result").hidden = true;
   $("#url-input").focus();
@@ -199,7 +231,11 @@ $("#file-form").addEventListener("submit", async (event) => {
     } else if (risks.length) {
       renderResult(result, "warn", "Есть признаки для осторожности", [...risks, "Содержимое не проверялось полноценным антивирусным движком."], `SHA-256: ${digest}`);
     } else {
-      renderResult(result, "safe", "Ограниченные проверки завершены", ["Тестовая сигнатура EICAR не найдена.", "Это не полноценная антивирусная проверка: неизвестные вирусы и скрытый вредоносный код могут остаться незамеченными."], `SHA-256: ${digest}`);
+      renderResult(result, "unknown", "Безопасность файла не подтверждена", [
+        "В ограниченной проверке не найдена тестовая сигнатура EICAR и нет опасного расширения файла.",
+        "Полноценный антивирусный движок не запускался. Неизвестный или скрытый вредоносный код может остаться незамеченным.",
+        "Не открывайте файл, если не доверяете источнику."
+      ], `SHA-256: ${digest}`);
     }
   } catch {
     renderResult($("#file-result"), "warn", "Не удалось прочитать файл", "Попробуйте выбрать файл ещё раз.");

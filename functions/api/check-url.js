@@ -62,6 +62,7 @@ export async function onRequestPost({ request, env }) {
 
   const endpoint = new URL("https://safebrowsing.googleapis.com/v5/urls:search");
   endpoint.searchParams.set("key", env.GOOGLE_SAFE_BROWSING_API_KEY);
+  endpoint.searchParams.set("alt", "json");
   endpoint.searchParams.append("urls", url.href);
   let response;
   try {

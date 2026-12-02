@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#07111d">
+  <meta name="description" content="ScamGuard — предварительная проверка подозрительных ссылок и файлов прямо в браузере.">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="ScamGuard — проверь перед кликом">
+  <meta property="og:description" content="Предварительная проверка ссылок и файлов. Без ложного обещания, что неизвестное — безопасно.">
+  <title>ScamGuard — проверь перед кликом</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <div class="ambient ambient-one"></div><div class="ambient ambient-two"></div>
+  <header class="topbar wrap">
+    <a class="brand" href="#top" aria-label="ScamGuard — главная">
+      <span class="brand-mark"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3.5 27 8v7.2c0 7.2-4.7 11.7-11 14.3C9.7 26.9 5 22.4 5 15.2V8l11-4.5Z"/><path d="m11.3 16 3.1 3.1 6.5-6.6"/></svg></span>
+      <span>scam<span class="brand-light">guard</span></span>
+    </a>
+    <nav aria-label="Основная навигация"><a href="#check">Проверить</a><a href="#how">Как это работает</a></nav>
+    <a class="privacy-pill" href="#privacy"><span></span> Локальный режим по умолчанию</a>
+  </header>
+
+  <main id="top">
+    <section class="hero wrap">
+      <div class="hero-copy">
+        <div class="eyebrow"><span class="eyebrow-dot"></span> ВАША ПЕРВАЯ ЛИНИЯ ЗАЩИТЫ</div>
+        <h1>Сначала проверь.<br><span>Потом открывай.</span></h1>
+        <p class="hero-description">Проверьте подозрительную ссылку или файл перед тем, как нажать. Анализ выполняется прямо в браузере.</p>
+        <div class="hero-note"><span class="lock-icon">⌑</span> Мы не отправляем ваши файлы на сервер</div>
+      </div>
+      <div class="hero-art" aria-hidden="true">
+        <div class="orbit orbit-a"></div><div class="orbit orbit-b"></div>
+        <div class="shield-glow"></div>
+        <div class="shield"><svg viewBox="0 0 180 200"><path class="shield-outline" d="M90 10 157 37v49c0 44-27 75-67 99C50 161 23 130 23 86V37L90 10Z"/><path class="shield-inner" d="M90 27 143 48v38c0 35-20 60-53 81-33-21-53-46-53-81V48l53-21Z"/><path class="shield-check" d="m65 94 17 17 36-39"/></svg></div>
+        <div class="float-tag tag-safe"><span>✓</span> защита активна</div><div class="float-tag tag-scan"><span class="scan-pulse"></span> анализ на устройстве</div>
+        <span class="spark spark-one">✳</span><span class="spark spark-two">✦</span><span class="spark spark-three">·</span>
+      </div>
+    </section>
+
+    <section class="checker wrap" id="check">
+      <div class="section-heading"><div><span class="section-kicker">SCAMGUARD SCAN</span><h2>Что проверим сегодня?</h2></div><span class="private-label"><span>●</span> Приватная проверка</span></div>
+      <div class="tabs" role="tablist" aria-label="Тип проверки">
+        <button class="tab active" id="tab-link" role="tab" aria-selected="true" aria-controls="panel-link" data-tab="link"><span class="tab-icon">↗</span> Ссылка</button>
+        <button class="tab" id="tab-file" role="tab" aria-selected="false" aria-controls="panel-file" data-tab="file"><span class="tab-icon">▤</span> Файл</button>
+      </div>
+      <div class="scan-panel" id="panel-link" role="tabpanel" aria-labelledby="tab-link">
+        <form id="link-form" novalidate>
+          <label class="field-label" for="url-input">Вставьте ссылку для предварительной проверки</label>
+          <div class="input-row"><span class="input-symbol">⌁</span><input id="url-input" type="text" inputmode="url" autocomplete="url" placeholder="https://example.com" spellcheck="false"><button class="scan-button" type="submit">Проверить ссылку <span>→</span></button></div>
+          <button class="demo-link" id="demo-link" type="button">Заполнить пример подозрительной ссылки <span>↗</span></button>
+          <label class="online-check"><input id="online-check" type="checkbox"><span>Дополнительно проверить по базе Google Safe Browsing</span></label>
+          <p class="input-help"><span class="info-icon">i</span> При онлайн-проверке URL отправляется Google. Не проверяйте ссылки с паролями, токенами и личными данными.</p>
+        </form>
+        <div class="result" id="link-result" aria-live="polite" hidden></div>
+      </div>
+      <div class="scan-panel" id="panel-file" role="tabpanel" aria-labelledby="tab-file" hidden>
+        <form id="file-form">
+          <label class="field-label" for="file-input">Выберите файл для локального анализа</label>
+          <label class="dropzone" id="dropzone" for="file-input"><input id="file-input" type="file"><span class="upload-icon">↑</span><span class="drop-title">Перетащите файл сюда или <b>выберите</b></span><span class="drop-meta">До 25 МБ · файл анализируется в вашем браузере</span></label>
+          <div class="file-picked" id="file-picked" hidden></div>
+          <button class="scan-button file-scan-button" id="file-scan" type="submit" disabled>Проверить файл <span>→</span></button>
+          <p class="input-help"><span class="info-icon">i</span> Файл не загружается на сервер. Эта версия выполняет только базовые проверки.</p>
+        </form>
+        <div class="result" id="file-result" aria-live="polite" hidden></div>
+      </div>
+      <div class="trust-strip" id="privacy"><span class="trust-check">✓</span><span><b>Файл анализируется локально</b><small>Он не загружается на сервер</small></span><span class="trust-divider"></span><span class="trust-lock">⌑</span><span><b>Онлайн-проверка ссылки — по желанию</b><small>URL передаётся Google только после вашей галочки</small></span></div>
+    </section>
+
+    <section class="how wrap" id="how"><div class="how-heading"><span class="section-kicker">ПРОСТО И ПОНЯТНО</span><h2>Три шага к спокойствию</h2><p>ScamGuard помогает заметить очевидные признаки риска до того, как вы откроете подозрительный объект.</p></div>
+      <div class="steps"><article class="step-card"><div class="step-number">01 <span>↗</span></div><div class="step-icon step-link">⌁</div><h3>Добавьте ссылку<br>или файл</h3><p>Выберите, что хотите проверить. Ничего не откроется автоматически.</p></article><article class="step-card"><div class="step-number">02 <span>✳</span></div><div class="step-icon step-scan">◉</div><h3>Получите<br>быстрый анализ</h3><p>Сайт проверит ссылку по её признакам, а файл — по базовым индикаторам.</p></article><article class="step-card"><div class="step-number">03 <span>✓</span></div><div class="step-icon step-result">✓</div><h3>Решите,<br>что делать дальше</h3><p>Посмотрите результат и рекомендации перед тем, как продолжить.</p></article></div>
+    </section>
+    <section class="disclaimer wrap"><span class="disclaimer-icon">i</span><p><b>Важно:</b> это демонстрационная версия. Проверка ссылок использует локальные эвристики, а анализ файлов ищет ограниченный набор индикаторов. Отсутствие предупреждения не гарантирует безопасность.</p></section>
+  </main>
+  <footer class="footer wrap"><a class="brand footer-brand" href="#top"><span class="brand-mark"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3.5 27 8v7.2c0 7.2-4.7 11.7-11 14.3C9.7 26.9 5 22.4 5 15.2V8l11-4.5Z"/><path d="m11.3 16 3.1 3.1 6.5-6.6"/></svg></span><span>scam<span class="brand-light">guard</span></span></a><span>Спокойствие начинается с проверки.</span><span>© 2026 ScamGuard</span></footer>
+</body>
+</html>

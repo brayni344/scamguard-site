@@ -91,7 +91,7 @@ function assessUrl(raw) {
   const highRisk = invalidHost || url.username || url.password || isIp || suspiciousExtensions.test(url.pathname);
   const level = highRisk ? "danger" : reasons.length ? "warn" : "unknown";
   const title = level === "danger" ? (invalidHost ? "Домен некорректен — не открывайте ссылку" : "Обнаружены опасные признаки") : level === "warn" ? "Ссылка выглядит подозрительно" : "Безопасность не подтверждена";
-  if (level === "unknown") reasons.push("Локальная проверка не обнаружила очевидных подозрительных признаков. Это не подтверждает безопасность ссылки.");
+  if (level === "unknown") reasons.push("Локальная проверка не обнаружила очевидных подозрительных признаков.");
   else reasons.push("Это предварительный анализ признаков; без актуальной базы угроз нельзя подтвердить, что сайт вредоносный или безопасный.");
   return { level, title, reasons, meta: `Домен: ${host}` };
 }
@@ -139,7 +139,7 @@ $("#link-form").addEventListener("submit", async (event) => {
       ];
       renderResult(output, "danger", "Найдена в базе угроз", details, result.meta);
     } else if (report.status === "no_match") {
-      const details = [...result.reasons, "Google Safe Browsing выполнил проверку и не нашёл адрес в списках известных угроз. Это положительный результат, но он не гарантирует, что сайт безопасен: новые угрозы могут ещё не попасть в базу."];
+      const details = [...result.reasons, "Google Safe Browsing выполнил проверку и не нашёл адрес в списках известных угроз. Это положительный результат. База может ещё не знать о новых угрозах."];
       renderResult(output, "safe", "В базе известных угроз совпадений нет", details, result.meta);
     } else {
       const explanations = {

@@ -148,7 +148,7 @@ $("#link-form").addEventListener("submit", async (event) => {
         api_key_restricted: "Google блокирует ключ из-за его ограничений. Для Cloudflare Workers оставьте ограничения приложения выключенными и разрешите Safe Browsing API в ограничениях API.",
         api_not_enabled: "В проекте Google Cloud не включён Safe Browsing API. Включите его в том же проекте, где создан этот ключ.",
         permission_denied: "Google отказал в доступе к Safe Browsing API для этого ключа или проекта. Проверьте настройки API и проекта Google Cloud.",
-        request_rejected: "Google отклонил запрос. Причина не распознана; проверьте ключ и настройки Safe Browsing API.",
+        request_rejected: `Google отклонил запрос (HTTP ${report.httpStatus || "?"}${report.googleStatus ? `, ${report.googleStatus}` : ""}${report.googleReason ? `, ${report.googleReason}` : ""}). Проверьте код ошибки в настройках Google Cloud; значение ключа сайт не показывает.`,
         quota_exceeded: "Исчерпан доступный лимит запросов Google Safe Browsing. Попробуйте позже и проверьте квоты проекта Google Cloud.",
         threat_service_unreachable: report.reason === "timeout"
           ? "Google Safe Browsing не ответил за 8 секунд. Результат неизвестен — повторите проверку позже."

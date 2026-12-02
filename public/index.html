@@ -14,8 +14,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=20261203">
-  <script src="app.js?v=20261203" defer></script>
+  <link rel="stylesheet" href="styles.css?v=20261203-file-review">
+  <script src="app.js?v=20261203-file-review" defer></script>
 </head>
 <body>
   <div class="ambient ambient-one"></div><div class="ambient ambient-two"></div>
@@ -65,20 +65,21 @@
       <div class="scan-panel" id="panel-file" role="tabpanel" aria-labelledby="tab-file" hidden>
         <form id="file-form">
           <label class="field-label" for="file-input">Выберите файл для локального анализа</label>
-          <label class="dropzone" id="dropzone" for="file-input"><input id="file-input" type="file"><span class="upload-icon">↑</span><span class="drop-title">Перетащите файл сюда или <b>выберите</b></span><span class="drop-meta">До 25 МБ · файл анализируется в вашем браузере</span></label>
+          <label class="dropzone" id="dropzone" for="file-input"><input id="file-input" type="file"><span class="upload-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 16V4m0 0L7 9m5-5 5 5M5 15v4h14v-4"/></svg></span><span class="drop-title">Перетащите файл сюда или <b>выберите</b></span><span class="drop-meta">До 25 МБ · файл анализируется в вашем браузере</span></label>
           <div class="file-picked" id="file-picked" hidden></div>
           <button class="scan-button file-scan-button" id="file-scan" type="submit" disabled>Проверить файл <span>→</span></button>
-          <p class="input-help"><span class="info-icon">i</span> Файл не загружается на сервер. Эта версия выполняет только базовые проверки.</p>
+          <label class="online-check file-online-option"><input id="file-online-check" type="checkbox"><span>Сверить SHA-256 с отчётами VirusTotal</span></label>
+          <p class="input-help file-privacy-note"><span class="info-icon">i</span> Содержимое файла остаётся на устройстве. При включении отправляется только SHA-256. VirusTotal может учитывать такие запросы в общей базе; не используйте эту опцию для конфиденциальных файлов.</p>
         </form>
         <div class="result" id="file-result" aria-live="polite" hidden></div>
       </div>
-      <div class="trust-strip" id="privacy"><span class="trust-check">✓</span><span><b>Файл анализируется локально</b><small>Он не загружается на сервер</small></span><span class="trust-divider"></span><span class="trust-lock">⌑</span><span><b>Онлайн-проверка ссылки — по желанию</b><small>URL передаётся Google только после вашей галочки</small></span></div>
+      <div class="trust-strip" id="privacy"><span class="trust-check">✓</span><span><b>Файл анализируется локально</b><small>Файл остаётся на устройстве; отправка хеша — только по желанию</small></span><span class="trust-divider"></span><span class="trust-lock">⌑</span><span><b>Онлайн-проверка ссылки — по желанию</b><small>URL передаётся Google только после вашей галочки</small></span></div>
     </section>
 
     <section class="how wrap" id="how"><div class="how-heading"><span class="section-kicker">ПРОСТО И ПОНЯТНО</span><h2>Три шага к спокойствию</h2><p>ScamGuard помогает заметить очевидные признаки риска до того, как вы откроете подозрительный объект.</p></div>
       <div class="steps"><article class="step-card"><div class="step-number">01 <span>↗</span></div><div class="step-icon step-link">⌁</div><h3>Добавьте ссылку<br>или файл</h3><p>Выберите, что хотите проверить. Ничего не откроется автоматически.</p></article><article class="step-card"><div class="step-number">02 <span>✳</span></div><div class="step-icon step-scan">◉</div><h3>Получите<br>быстрый анализ</h3><p>Сайт проверит ссылку по её признакам, а файл — по базовым индикаторам.</p></article><article class="step-card"><div class="step-number">03 <span>✓</span></div><div class="step-icon step-result">✓</div><h3>Решите,<br>что делать дальше</h3><p>Посмотрите результат и рекомендации перед тем, как продолжить.</p></article></div>
     </section>
-    <section class="disclaimer wrap"><span class="disclaimer-icon">i</span><p><b>Важно:</b> это демонстрационная версия. Проверка ссылок использует локальные эвристики, а анализ файлов ищет ограниченный набор индикаторов. Отсутствие предупреждения не гарантирует безопасность.</p></section>
+    <section class="disclaimer wrap"><span class="disclaimer-icon">i</span><p><b>Важно:</b> это предварительная проверка. Ссылки сверяются со списками Google Safe Browsing, а файлы — по сигнатуре и, по желанию, по уже имеющемуся отчёту VirusTotal. Отсутствие совпадений не гарантирует безопасность.</p></section>
   </main>
   <footer class="footer wrap"><a class="brand footer-brand" href="#top"><span class="brand-mark"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 3.5 27 8v7.2c0 7.2-4.7 11.7-11 14.3C9.7 26.9 5 22.4 5 15.2V8l11-4.5Z"/><path d="m11.3 16 3.1 3.1 6.5-6.6"/></svg></span><span>scam<span class="brand-light">guard</span></span></a><span>Спокойствие начинается с проверки.</span><span>© 2026 ScamGuard</span></footer>
 </body>

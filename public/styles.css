@@ -76,3 +76,33 @@
 @media(max-width:760px){.demo-link{font-size:13px;min-height:32px}}
 .demo-link-secondary{margin-left:14px;color:#a5c0cc}
 @media(max-width:760px){.demo-link-secondary{margin-left:0;display:flex}}
+
+/* Refined scan controls and file report */
+.tab{display:inline-flex;align-items:center;gap:7px}
+.tab-icon{display:inline-grid;place-items:center;width:25px;height:25px;border-radius:8px;background:rgba(139,166,181,.08);margin:0;font-size:15px}
+.tab.active .tab-icon{background:rgba(125,225,192,.12)}
+.checker{backdrop-filter:blur(14px);box-shadow:0 24px 80px rgba(0,0,0,.28),inset 0 1px 0 rgba(255,255,255,.025)}
+.step-card{transition:transform .2s,border-color .2s,background .2s}
+.step-card:hover{transform:translateY(-3px);border-color:#31505b;background:rgba(16,35,49,.95)}
+.result{box-shadow:0 12px 32px rgba(0,0,0,.12)}
+.result-badge svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2.25;stroke-linecap:round;stroke-linejoin:round}
+.dropzone{position:relative;overflow:hidden}
+.dropzone::before{content:"";position:absolute;inset:0;background:radial-gradient(ellipse at 50% 0%,rgba(125,225,192,.06),transparent 68%);pointer-events:none}
+.upload-icon{width:42px;height:42px;border:1px solid rgba(125,225,192,.18);border-radius:13px;box-shadow:0 6px 20px rgba(0,0,0,.16)}
+.upload-icon svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.file-picked{align-items:center;padding:11px 13px;border:1px solid #294252;border-radius:10px;background:#0a1723}
+.file-picked-icon{width:28px;height:28px;flex:0 0 28px;display:grid;place-items:center;border-radius:9px;background:#153b35;color:#8ce8bf;font-size:14px}
+.file-picked-info{min-width:0;flex:1;overflow-wrap:anywhere}
+.file-picked-status{flex:0 0 auto;padding:5px 8px;border-radius:999px;background:#142e2a;color:#8ce8bf;font-size:10px}
+.file-online-option{padding:12px 13px;border:1px solid #243c49;border-radius:10px;background:rgba(8,21,33,.7)}
+.file-privacy-note{margin-top:8px}
+.file-scan-button{min-height:46px}
+.scan-button:focus-visible,.tab:focus-visible,.demo-link:focus-visible{outline-offset:3px}
+@media(max-width:760px){
+  .tab-icon{width:27px;height:27px}
+  .file-picked{align-items:flex-start;gap:8px}
+  .file-picked-info{flex-basis:calc(100% - 44px)}
+  .file-picked-status{margin-left:36px}
+  .file-online-option{padding:13px}
+  .step-card:hover{transform:none}
+}

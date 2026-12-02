@@ -74,11 +74,14 @@ export async function onRequestPost({ request, env }) {
   if (!response.ok) {
     let upstreamError = {};
     try { upstreamError = (await response.json())?.error || {}; } catch {}
-    const details = [
+    const rawReasons = [
       ...(Array.isArray(upstreamError.details) ? upstreamError.details.map((item) => item?.reason || item?.metadata?.reason || "") : []),
       ...(Array.isArray(upstreamError.errors) ? upstreamError.errors.map((item) => item?.reason || "") : [])
-    ].join(" ").toUpperCase();
+    ].map((value) => String(value).toUpperCase()).filter((value) => /^[A-Z][A-Z0-9_]{2,63}$/.test(value));
+    const details = rawReasons.join(" ");
     const message = String(upstreamError.message || "").toLowerCase();
+    const googleStatus = /^[A-Z][A-Z0-9_]{2,63}$/.test(String(upstreamError.status || "")) ? String(upstreamError.status) : undefined;
+    const googleCode = Number.isInteger(upstreamError.code) ? upstreamError.code : response.status;
     let error = "threat_service_error";
     if (response.status === 429) error = "quota_exceeded";
     else if (/SERVICE_DISABLED|has not been used|is disabled/.test(details + " " + message)) error = "api_not_enabled";
@@ -86,7 +89,7 @@ export async function onRequestPost({ request, env }) {
     else if (/API_KEY_(SERVICE|HTTP_REFERRER|IP_ADDRESS|ANDROID_APP|IOS_APP)_BLOCKED|key.*(restricted|restriction)/.test(details + " " + message)) error = "api_key_restricted";
     else if (/PERMISSION_DENIED|permission denied/.test(details + " " + message)) error = "permission_denied";
     else if ([400, 403].includes(response.status)) error = "request_rejected";
-    return json({ status: "unavailable", error }, 502);
+    return json({ status: "unavailable", error, httpStatus: response.status, googleCode, googleStatus, googleReason: rawReasons[0] }, 502);
   }
 
   let data;

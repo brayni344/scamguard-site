@@ -72,7 +72,20 @@ export async function onRequestPost({ request, env }) {
     return json({ status: "unavailable", error: "threat_service_unreachable", reason }, 502);
   }
   if (!response.ok) {
-    const error = [400, 403].includes(response.status) ? "api_key_rejected" : response.status === 429 ? "quota_exceeded" : "threat_service_error";
+    let upstreamError = {};
+    try { upstreamError = (await response.json())?.error || {}; } catch {}
+    const details = [
+      ...(Array.isArray(upstreamError.details) ? upstreamError.details.map((item) => item?.reason || item?.metadata?.reason || "") : []),
+      ...(Array.isArray(upstreamError.errors) ? upstreamError.errors.map((item) => item?.reason || "") : [])
+    ].join(" ").toUpperCase();
+    const message = String(upstreamError.message || "").toLowerCase();
+    let error = "threat_service_error";
+    if (response.status === 429) error = "quota_exceeded";
+    else if (/SERVICE_DISABLED|has not been used|is disabled/.test(details + " " + message)) error = "api_not_enabled";
+    else if (/API_KEY_INVALID|api key not valid|invalid api key/.test(details + " " + message)) error = "api_key_invalid";
+    else if (/API_KEY_(SERVICE|HTTP_REFERRER|IP_ADDRESS|ANDROID_APP|IOS_APP)_BLOCKED|key.*(restricted|restriction)/.test(details + " " + message)) error = "api_key_restricted";
+    else if (/PERMISSION_DENIED|permission denied/.test(details + " " + message)) error = "permission_denied";
+    else if ([400, 403].includes(response.status)) error = "request_rejected";
     return json({ status: "unavailable", error }, 502);
   }
 

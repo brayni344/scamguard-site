@@ -22,7 +22,7 @@ Cloudflare будет автоматически обновлять сайт п�
 2. Создай API key и ограничь его использованием Safe Browsing API.
 3. В Cloudflare открой **Workers & Pages → проект → Settings → Variables and Secrets** ([инструкция по секретам](https://developers.cloudflare.com/pages/functions/bindings/)).
 4. Добавь `GOOGLE_SAFE_BROWSING_API_KEY` как **Secret** для Production (и Preview, если хочешь проверять preview-сборки).
-6. Перезапусти deployment, если Cloudflare попросит применить новое значение.
+5. Перезапусти deployment, если Cloudflare попросит применить новое значение.
 
 **Не отправляй ключ в чат и не добавляй его в GitHub.** Google объясняет создание ключа и включение API в [инструкции Safe Browsing](https://developers.google.com/safe-browsing/v4/get-started). API Google Safe Browsing предназначен для некоммерческого использования. Если ключ ещё не добавлен, сайт не будет выдавать ошибку за «безопасно»: онлайн-результат останется неизвестным.
 

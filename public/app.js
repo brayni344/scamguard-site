@@ -146,6 +146,10 @@ $("#link-form").addEventListener("submit", async (event) => {
         api_not_configured: "Google Safe Browsing пока не настроен. Добавьте GOOGLE_SAFE_BROWSING_API_KEY как Secret в Cloudflare Pages и перезапустите публикацию.",
         api_key_rejected: "Google отклонил API-ключ. Проверьте, что Safe Browsing API включён, а ключ верно ограничен и сохранён в Cloudflare Secrets.",
         quota_exceeded: "Исчерпан доступный лимит запросов Google Safe Browsing. Попробуйте позже и проверьте квоты проекта Google Cloud.",
+        threat_service_unreachable: report.reason === "timeout"
+          ? "Google Safe Browsing не ответил за 8 секунд. Результат неизвестен — повторите проверку позже."
+          : "Cloudflare не смог соединиться с Google Safe Browsing. Результат неизвестен — не считайте ссылку безопасной.",
+        invalid_upstream_response: "Google вернул неожиданный ответ. Результат неизвестен — не считайте ссылку безопасной.",
         request_too_large: "Запрос слишком большой. Уменьшите адрес и попробуйте снова."
       };
       const explanation = explanations[report.error] || "Не удалось получить ответ от базы угроз. Результат неизвестен — повторите позже и не считайте ссылку безопасной.";

@@ -60,13 +60,24 @@ export async function onRequestPost({ request, env }) {
   const url = parsePublicWebUrl(input?.url);
   if (!url) return json({ status: "unavailable", error: "invalid_url" }, 400);
 
-  const endpoint = new URL("https://safebrowsing.googleapis.com/v5/urls:search");
+  const endpoint = new URL("https://safebrowsing.googleapis.com/v4/threatMatches:find");
   endpoint.searchParams.set("key", env.GOOGLE_SAFE_BROWSING_API_KEY);
-  endpoint.searchParams.set("alt", "json");
-  endpoint.searchParams.append("urls", url.href);
   let response;
   try {
-    response = await fetch(endpoint, { signal: AbortSignal.timeout(8000), headers: { Accept: "application/json" } });
+    response = await fetch(endpoint, {
+      method: "POST",
+      signal: AbortSignal.timeout(8000),
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({
+        client: { clientId: "scamguard", clientVersion: "1.0" },
+        threatInfo: {
+          threatTypes: ["MALWARE", "SOCIAL_ENGINEERING", "UNWANTED_SOFTWARE"],
+          platformTypes: ["ANY_PLATFORM"],
+          threatEntryTypes: ["URL"],
+          threatEntries: [{ url: url.href }]
+        }
+      })
+    });
   } catch (error) {
     const reason = error?.name === "TimeoutError" || error?.name === "AbortError" ? "timeout" : "network";
     return json({ status: "unavailable", error: "threat_service_unreachable", reason }, 502);
@@ -98,7 +109,7 @@ export async function onRequestPost({ request, env }) {
     const contentType = response.headers.get("content-type") || "unknown";
     return json({ status: "unavailable", error: "invalid_upstream_response", contentType }, 502);
   }
-  const threat = Array.isArray(data.threats) ? data.threats[0] : undefined;
-  if (threat) return json({ status: "threat", threatTypes: threat.threatTypes || [] });
+  const matches = Array.isArray(data.matches) ? data.matches : [];
+  if (matches.length) return json({ status: "threat", threatTypes: [...new Set(matches.map((match) => match.threatType).filter((type) => typeof type === "string"))] });
   return json({ status: "no_match" });
 }

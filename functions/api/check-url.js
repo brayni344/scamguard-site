@@ -20,13 +20,43 @@ function parsePublicWebUrl(value) {
   return url;
 }
 
+async function readJsonWithinLimit(request, maxBytes) {
+  const reader = request.body?.getReader();
+  if (!reader) return null;
+
+  const chunks = [];
+  let size = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > maxBytes) {
+      await reader.cancel();
+      throw new RangeError("request_too_large");
+    }
+    chunks.push(value);
+  }
+
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return JSON.parse(new TextDecoder().decode(bytes));
+}
+
 export async function onRequestPost({ request, env }) {
   if (!env.GOOGLE_SAFE_BROWSING_API_KEY) return json({ status: "unavailable", error: "api_not_configured" }, 503);
   const length = Number(request.headers.get("content-length") || 0);
   if (length > 8192) return json({ status: "unavailable", error: "request_too_large" }, 413);
 
   let input;
-  try { input = await request.json(); } catch { return json({ status: "unavailable", error: "invalid_json" }, 400); }
+  try { input = await readJsonWithinLimit(request, 8192); }
+  catch (error) {
+    if (error instanceof RangeError) return json({ status: "unavailable", error: "request_too_large" }, 413);
+    return json({ status: "unavailable", error: "invalid_json" }, 400);
+  }
   const url = parsePublicWebUrl(input?.url);
   if (!url) return json({ status: "unavailable", error: "invalid_url" }, 400);
 
@@ -35,7 +65,10 @@ export async function onRequestPost({ request, env }) {
   endpoint.searchParams.append("urls", url.href);
   try {
     const response = await fetch(endpoint, { signal: AbortSignal.timeout(8000), headers: { Accept: "application/json" } });
-    if (!response.ok) return json({ status: "unavailable", error: "threat_service_error" }, 502);
+    if (!response.ok) {
+      const error = [400, 403].includes(response.status) ? "api_key_rejected" : response.status === 429 ? "quota_exceeded" : "threat_service_error";
+      return json({ status: "unavailable", error }, 502);
+    }
     const data = await response.json();
     const threat = Array.isArray(data.threats) ? data.threats[0] : undefined;
     if (threat) return json({ status: "threat", threatTypes: threat.threatTypes || [] });

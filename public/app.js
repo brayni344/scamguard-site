@@ -32,7 +32,21 @@ function renderResult(element, kind, title, details, meta = "") {
   heading.className = "result-heading";
   const badge = document.createElement("span");
   badge.className = "result-badge";
-  badge.textContent = kind === "safe" ? "✓" : kind === "danger" ? "!" : "?";
+  const badgeIcon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  badgeIcon.setAttribute("viewBox", "0 0 24 24");
+  badgeIcon.setAttribute("aria-hidden", "true");
+  const badgePath = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  badgePath.setAttribute("d", kind === "safe"
+    ? "m5 12 4 4L19 6"
+    : kind === "danger"
+      ? "M12 8v5m0 4h.01"
+      : kind === "warn"
+        ? "M12 3 22 21H2L12 3Zm0 6v5m0 3h.01"
+        : "M12 11v5m0-9h.01");
+  badgePath.setAttribute("stroke-linecap", "round");
+  badgePath.setAttribute("stroke-linejoin", "round");
+  badgeIcon.append(badgePath);
+  badge.append(badgeIcon);
   const label = document.createElement("span");
   label.textContent = title;
   heading.append(badge, label);
@@ -185,32 +199,49 @@ const fileInput = $("#file-input");
 const dropzone = $("#dropzone");
 const filePicked = $("#file-picked");
 const fileScan = $("#file-scan");
+const fileOnlineCheck = $("#file-online-check");
 const maxFileSize = 25 * 1024 * 1024;
 let selectedFile = null;
 
 function humanSize(bytes) {
-  if (bytes < 1024) return `${bytes} Б`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} КБ`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} МБ`;
+  if (bytes < 1024) return bytes + " Б";
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " КБ";
+  return (bytes / (1024 * 1024)).toFixed(1) + " МБ";
 }
 
 function selectFile(file) {
   selectedFile = file || null;
   $("#file-result").hidden = true;
-  if (!file) { filePicked.hidden = true; fileScan.disabled = true; return; }
+  if (!file) {
+    filePicked.hidden = true;
+    fileScan.disabled = true;
+    return;
+  }
   filePicked.replaceChildren();
-  const name = document.createElement("span");
-  name.textContent = `${file.name} · ${humanSize(file.size)}`;
+  const icon = document.createElement("span");
+  icon.className = "file-picked-icon";
+  icon.setAttribute("aria-hidden", "true");
+  icon.textContent = "✓";
+  const info = document.createElement("span");
+  info.className = "file-picked-info";
+  info.textContent = file.name + " · " + humanSize(file.size);
   const status = document.createElement("span");
-  status.textContent = file.size > maxFileSize ? "Файл больше 25 МБ" : "Готов к анализу";
-  filePicked.append(name, status);
+  status.className = "file-picked-status";
+  status.textContent = file.size > maxFileSize ? "Больше лимита 25 МБ" : "Файл выбран";
+  filePicked.append(icon, info, status);
   filePicked.hidden = false;
-  fileScan.disabled = file.size > maxFileSize;
+  fileScan.disabled = file.size > maxFileSize || file.size === 0;
 }
 
 fileInput.addEventListener("change", () => selectFile(fileInput.files[0]));
-for (const eventName of ["dragenter", "dragover"]) dropzone.addEventListener(eventName, (event) => { event.preventDefault(); dropzone.classList.add("dragging"); });
-for (const eventName of ["dragleave", "drop"]) dropzone.addEventListener(eventName, (event) => { event.preventDefault(); dropzone.classList.remove("dragging"); });
+for (const eventName of ["dragenter", "dragover"]) dropzone.addEventListener(eventName, (event) => {
+  event.preventDefault();
+  dropzone.classList.add("dragging");
+});
+for (const eventName of ["dragleave", "drop"]) dropzone.addEventListener(eventName, (event) => {
+  event.preventDefault();
+  dropzone.classList.remove("dragging");
+});
 dropzone.addEventListener("drop", (event) => selectFile(event.dataTransfer.files[0]));
 
 async function sha256Hex(buffer) {
@@ -218,37 +249,177 @@ async function sha256Hex(buffer) {
   return [...new Uint8Array(hash)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
+function containsBytes(bytes, text) {
+  const needle = new TextEncoder().encode(text);
+  for (let i = 0; i <= bytes.length - needle.length; i += 1) {
+    if (bytes[i] !== needle[0]) continue;
+    let matched = true;
+    for (let j = 1; j < needle.length; j += 1) {
+      if (bytes[i + j] !== needle[j]) { matched = false; break; }
+    }
+    if (matched) return true;
+  }
+  return false;
+}
+
+function asciiAt(bytes, offset, text) {
+  if (offset + text.length > bytes.length) return false;
+  for (let i = 0; i < text.length; i += 1) {
+    if (bytes[offset + i] !== text.charCodeAt(i)) return false;
+  }
+  return true;
+}
+
+function detectFileFormat(bytes) {
+  if (bytes.length >= 4 && bytes[0] === 0x4d && bytes[1] === 0x5a) return "Windows-программа";
+  if (bytes.length >= 4 && bytes[0] === 0x7f && asciiAt(bytes, 1, "ELF")) return "Linux-программа";
+  if (asciiAt(bytes, 0, "%PDF-")) return "PDF";
+  if (bytes[0] === 0x89 && asciiAt(bytes, 1, "PNG\r\n\x1a\n")) return "PNG";
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "JPEG";
+  if (asciiAt(bytes, 0, "GIF87a") || asciiAt(bytes, 0, "GIF89a")) return "GIF";
+  if (asciiAt(bytes, 0, "PK\x03\x04") || asciiAt(bytes, 0, "PK\x05\x06") || asciiAt(bytes, 0, "PK\x07\x08")) return "ZIP/Office";
+  if (asciiAt(bytes, 0, "Rar!\x1a\x07")) return "RAR";
+  if (bytes[0] === 0x37 && bytes[1] === 0x7a && bytes[2] === 0xbc && bytes[3] === 0xaf) return "7-Zip";
+  if (bytes[0] === 0x1f && bytes[1] === 0x8b) return "GZIP";
+  if (bytes[0] === 0xd0 && bytes[1] === 0xcf && bytes[2] === 0x11 && bytes[3] === 0xe0) return "Microsoft Office";
+  if (asciiAt(bytes, 0, "RIFF") && asciiAt(bytes, 8, "WEBP")) return "WebP";
+  return "не определён по сигнатуре";
+}
+
+function extensionFormat(name) {
+  const extension = name.toLowerCase().split(".").pop();
+  const formats = {
+    pdf: "PDF", png: "PNG", jpg: "JPEG", jpeg: "JPEG", gif: "GIF", webp: "WebP",
+    zip: "ZIP/Office", docx: "ZIP/Office", xlsx: "ZIP/Office", pptx: "ZIP/Office",
+    exe: "Windows-программа", dll: "Windows-программа", scr: "Windows-программа",
+    7z: "7-Zip", rar: "RAR", gz: "GZIP"
+  };
+  return formats[extension] || "";
+}
+
+function localFileReport(file, bytes) {
+  const eicar = containsBytes(bytes, "X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!");
+  const format = detectFileFormat(bytes);
+  const risks = [];
+  if (suspiciousExtensions.test(file.name)) risks.push("Это активный или исполняемый формат. Открывайте файл только если доверяете источнику.");
+  if (format === "Windows-программа" || format === "Linux-программа") {
+    risks.push("Сигнатура содержимого похожа на исполняемую программу.");
+  }
+  const expectedFormat = extensionFormat(file.name);
+  if (expectedFormat && format !== "не определён по сигнатуре" && expectedFormat !== format) {
+    risks.push("Расширение файла не совпадает с распознанной сигнатурой содержимого (" + format + ").");
+  }
+  return { eicar, format, risks };
+}
+
+function fileMeta(format, digest) {
+  return "Формат: " + format + " · SHA-256: " + digest;
+}
+
+async function checkFileHash(digest) {
+  const response = await fetch("/api/check-file-hash", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ sha256: digest }),
+    signal: AbortSignal.timeout(12000)
+  });
+  return await response.json();
+}
+
+function renderFileReport(local, scan, digest) {
+  const output = $("#file-result");
+  const meta = fileMeta(local.format, digest);
+  const localDetails = local.risks.length ? local.risks : ["Очевидных локальных несоответствий не найдено."];
+  if (local.eicar) {
+    return renderResult(output, "warn", "Распознана тестовая сигнатура EICAR", [
+      "Это специальный безвредный тестовый файл, который помогает проверить реакцию антивирусов.",
+      "Реальная проверка файла антивирусными движками не выполнялась."
+    ], meta);
+  }
+
+  if (scan?.status === "malicious") {
+    return renderResult(output, "danger", "VirusTotal обнаружил срабатывания", [
+      scan.malicious + " движков отметили файл как вредоносный" + (scan.suspicious ? "; ещё " + scan.suspicious + " — как подозрительный." : "."),
+      "Не открывайте файл. Это сводка существующего отчёта; сам файл не загружался."
+    ], meta);
+  }
+  if (scan?.status === "suspicious") {
+    return renderResult(output, "warn", "Есть подозрительные срабатывания", [
+      scan.suspicious + " из " + scan.total + " результатов VirusTotal отметили файл как подозрительный.",
+      "Проверьте источник и не запускайте файл, если не уверены в нём."
+    ], meta);
+  }
+  if (scan?.status === "no_detections") {
+    const details = [
+      "В сохранённом отчёте VirusTotal срабатываний не найдено (" + scan.total + " результатов). Это хороший знак, но не гарантия безопасности.",
+      ...local.risks
+    ];
+    return renderResult(output, local.risks.length ? "warn" : "safe", local.risks.length ? "База не нашла угроз, но есть локальные признаки" : "В отчёте VirusTotal срабатываний не найдено", details, meta);
+  }
+  if (scan?.status === "not_found" || scan?.status === "not_analyzed") {
+    return renderResult(output, local.risks.length ? "warn" : "unknown",
+      scan.status === "not_found" ? "Отчёта VirusTotal пока нет" : "Отчёт VirusTotal недоступен",
+      [...localDetails, "Файл не отправлялся в VirusTotal. Без сохранённого отчёта результат по базе неизвестен."], meta);
+  }
+  if (scan?.status === "unavailable") {
+    const explanations = {
+      scanner_not_configured: "Для онлайн-сверки добавьте VIRUSTOTAL_API_KEY как Secret в Cloudflare Pages. Файл и его содержимое не загружаются.",
+      api_key_rejected: "VirusTotal отклонил API-ключ. Проверьте Secret VIRUSTOTAL_API_KEY в Cloudflare Pages.",
+      quota_exceeded: "Лимит VirusTotal исчерпан. Попробуйте позже.",
+      scanner_unreachable: scan.reason === "timeout" ? "VirusTotal не ответил вовремя. Результат неизвестен." : "Не удалось соединиться с VirusTotal. Результат неизвестен.",
+      scanner_error: "VirusTotal вернул ошибку. Результат неизвестен.",
+      invalid_scanner_response: "VirusTotal вернул неожиданный ответ. Результат неизвестен."
+    };
+    return renderResult(output, local.risks.length ? "warn" : "unknown", "Онлайн-сверка не завершена",
+      [...localDetails, explanations[scan.error] || "Не удалось получить отчёт VirusTotal. Файл не считается проверенным."], meta);
+  }
+
+  return renderResult(output, local.risks.length ? "warn" : "unknown",
+    local.risks.length ? "Обнаружены признаки для проверки" : "Локальный экспресс-анализ завершён",
+    [
+      ...localDetails,
+      "На устройстве проверены формат файла, совпадение расширения и тестовая сигнатура EICAR.",
+      "Полноценный антивирусный движок не запускался. Включите сверку SHA-256 с VirusTotal для поиска уже известных отчётов."
+    ], meta);
+}
+
+fileInput.addEventListener("change", () => selectFile(fileInput.files[0]));
+for (const eventName of ["dragenter", "dragover"]) dropzone.addEventListener(eventName, (event) => {
+  event.preventDefault();
+  dropzone.classList.add("dragging");
+});
+for (const eventName of ["dragleave", "drop"]) dropzone.addEventListener(eventName, (event) => {
+  event.preventDefault();
+  dropzone.classList.remove("dragging");
+});
+dropzone.addEventListener("drop", (event) => selectFile(event.dataTransfer.files[0]));
+
 $("#file-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   if (!selectedFile) return;
-  if (selectedFile.size > maxFileSize) return renderResult($("#file-result"), "warn", "Файл слишком большой", "Выберите файл размером до 25 МБ.");
+  if (!selectedFile.size) return renderResult($("#file-result"), "warn", "Файл пустой", "Выберите непустой файл.");
+  if (selectedFile.size > maxFileSize) return renderResult($("#file-result"), "warn", "Файл больше 25 МБ", "Выберите файл размером до 25 МБ.");
+
   fileScan.disabled = true;
   fileScan.textContent = "Анализируем…";
   try {
     const buffer = await selectedFile.arrayBuffer();
     const bytes = new Uint8Array(buffer);
-    const content = new TextDecoder("latin1").decode(bytes);
-    const isEicar = content.includes("X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!");
-    const risks = [];
-    if (isEicar) risks.push("Файл содержит тестовую сигнатуру EICAR, которую антивирусы используют для безопасной проверки.");
-    if (suspiciousExtensions.test(selectedFile.name)) risks.push("Расширение файла указывает на исполняемый или потенциально активный формат.");
     const digest = await sha256Hex(buffer);
-    const result = $("#file-result");
-    if (isEicar) {
-      renderResult(result, "danger", "Найдена тестовая сигнатура EICAR", risks, `SHA-256: ${digest}`);
-    } else if (risks.length) {
-      renderResult(result, "warn", "Есть признаки для осторожности", [...risks, "Содержимое не проверялось полноценным антивирусным движком."], `SHA-256: ${digest}`);
-    } else {
-      renderResult(result, "unknown", "Безопасность файла не подтверждена", [
-        "В ограниченной проверке не найдена тестовая сигнатура EICAR и нет опасного расширения файла.",
-        "Полноценный антивирусный движок не запускался. Неизвестный или скрытый вредоносный код может остаться незамеченным.",
-        "Не открывайте файл, если не доверяете источнику."
-      ], `SHA-256: ${digest}`);
+    const local = localFileReport(selectedFile, bytes);
+    let scan = null;
+    if (fileOnlineCheck.checked && !local.eicar) {
+      try {
+        scan = await checkFileHash(digest);
+      } catch {
+        scan = { status: "unavailable", error: "scanner_unreachable" };
+      }
     }
+    renderFileReport(local, scan, digest);
   } catch {
     renderResult($("#file-result"), "warn", "Не удалось прочитать файл", "Попробуйте выбрать файл ещё раз.");
   } finally {
-    fileScan.disabled = !selectedFile || selectedFile.size > maxFileSize;
+    fileScan.disabled = !selectedFile || !selectedFile.size || selectedFile.size > maxFileSize;
     fileScan.innerHTML = 'Проверить файл <span>→</span>';
   }
 });

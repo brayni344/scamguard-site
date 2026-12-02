@@ -93,6 +93,7 @@ export async function onRequestPost({ request, env }) {
     const message = String(upstreamError.message || "").toLowerCase();
     const googleStatus = /^[A-Z][A-Z0-9_]{2,63}$/.test(String(upstreamError.status || "")) ? String(upstreamError.status) : undefined;
     const googleCode = Number.isInteger(upstreamError.code) ? upstreamError.code : response.status;
+    const googleMessage = String(upstreamError.message || "").replaceAll(env.GOOGLE_SAFE_BROWSING_API_KEY, "[redacted]").replace(/https?:\/\/\S+/gi, "[URL]").replace(/[\r\n\t]+/g, " ").slice(0, 180);
     let error = "threat_service_error";
     if (response.status === 429) error = "quota_exceeded";
     else if (/SERVICE_DISABLED|has not been used|is disabled/.test(details + " " + message)) error = "api_not_enabled";
@@ -100,7 +101,7 @@ export async function onRequestPost({ request, env }) {
     else if (/API_KEY_(SERVICE|HTTP_REFERRER|IP_ADDRESS|ANDROID_APP|IOS_APP)_BLOCKED|key.*(restricted|restriction)/.test(details + " " + message)) error = "api_key_restricted";
     else if (/PERMISSION_DENIED|permission denied/.test(details + " " + message)) error = "permission_denied";
     else if ([400, 403].includes(response.status)) error = "request_rejected";
-    return json({ status: "unavailable", error, httpStatus: response.status, googleCode, googleStatus, googleReason: rawReasons[0] }, 502);
+    return json({ status: "unavailable", error, httpStatus: response.status, googleCode, googleStatus, googleReason: rawReasons[0], googleMessage: googleMessage || undefined }, 502);
   }
 
   let data;

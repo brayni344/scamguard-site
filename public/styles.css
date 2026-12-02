@@ -106,3 +106,8 @@
   .file-online-option{padding:13px}
   .step-card:hover{transform:none}
 }
+
+.result-action{display:inline-flex;align-items:center;gap:8px;margin:12px 0 0 34px;padding:9px 12px;border:1px solid #2d6558;border-radius:9px;background:rgba(20,59,51,.58);color:#a8f0d4;text-decoration:none;font-size:11px;font-weight:700;transition:background .18s,border-color .18s,transform .18s}
+.result-action:hover{background:#17483d;border-color:#53a990;transform:translateY(-1px)}
+.result-action:focus-visible{outline:3px solid #a0f0d4;outline-offset:3px}
+@media(max-width:760px){.result-action{margin-left:0;min-height:42px;font-size:13px}}

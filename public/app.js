@@ -164,7 +164,7 @@ $("#link-form").addEventListener("submit", async (event) => {
 });
 
 $("#demo-link").addEventListener("click", () => {
-  $("#url-input").value = "https://naebalovo,virus.com/po-seti/backrooms_escape_together";
+  $("#url-input").value = "https://virus.com/po-seti/backrooms_escape_together";
   $("#online-check").checked = false;
   $("#link-result").hidden = true;
   $("#url-input").focus();

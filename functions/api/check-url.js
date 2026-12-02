@@ -77,7 +77,10 @@ export async function onRequestPost({ request, env }) {
 
   let data;
   try { data = await response.json(); }
-  catch { return json({ status: "unavailable", error: "invalid_upstream_response" }, 502); }
+  catch {
+    const contentType = response.headers.get("content-type") || "unknown";
+    return json({ status: "unavailable", error: "invalid_upstream_response", contentType }, 502);
+  }
   const threat = Array.isArray(data.threats) ? data.threats[0] : undefined;
   if (threat) return json({ status: "threat", threatTypes: threat.threatTypes || [] });
   return json({ status: "no_match" });

@@ -233,17 +233,6 @@ function selectFile(file) {
   fileScan.disabled = file.size > maxFileSize || file.size === 0;
 }
 
-fileInput.addEventListener("change", () => selectFile(fileInput.files[0]));
-for (const eventName of ["dragenter", "dragover"]) dropzone.addEventListener(eventName, (event) => {
-  event.preventDefault();
-  dropzone.classList.add("dragging");
-});
-for (const eventName of ["dragleave", "drop"]) dropzone.addEventListener(eventName, (event) => {
-  event.preventDefault();
-  dropzone.classList.remove("dragging");
-});
-dropzone.addEventListener("drop", (event) => selectFile(event.dataTransfer.files[0]));
-
 async function sha256Hex(buffer) {
   const hash = await crypto.subtle.digest("SHA-256", buffer);
   return [...new Uint8Array(hash)].map((byte) => byte.toString(16).padStart(2, "0")).join("");

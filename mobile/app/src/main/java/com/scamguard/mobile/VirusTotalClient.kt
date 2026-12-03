@@ -41,7 +41,13 @@ object VirusTotalClient {
         var latest = submitted
         repeat(6) {
             if (it > 0) Thread.sleep(2500)
-            latest = runCatching { parseResponse(open("$BASE/analysis/${Uri.encode(id)}", "GET")) }
+            latest = runCatching {
+                val connection = open("$BASE/analysis", "POST")
+                connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                connection.doOutput = true
+                connection.outputStream.use { it.write(JSONObject().put("analysisId", id).toString().toByteArray(Charsets.UTF_8)) }
+                parseResponse(connection)
+            }
                 .getOrElse { VirusTotalResult("processing", analysisId = id, message = "Файл отправлен; анализ ещё выполняется.") }
             if (latest.status != "processing") return latest
         }

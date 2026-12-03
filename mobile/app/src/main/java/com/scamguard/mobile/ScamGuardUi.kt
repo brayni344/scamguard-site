@@ -121,6 +121,7 @@ fun ScamGuardRoot(activity: ComponentActivity, refreshKey: Int, incomingIntent: 
     var callRole by remember { mutableStateOf(hasCallScreeningRole(context)) }
     var scanMessages by remember { mutableStateOf(context.getSharedPreferences("settings", 0).getBoolean("scan_messages", false)) }
     var scanNotificationLinks by remember { mutableStateOf(context.getSharedPreferences("settings", 0).getBoolean("scan_notification_links", false)) }
+    var googleLinkCheck by remember { mutableStateOf(context.getSharedPreferences("settings", 0).getBoolean("google_link_check", false)) }
     var scanDownloads by remember { mutableStateOf(context.getSharedPreferences("settings", 0).getBoolean("scan_downloads", true)) }
     var virusTotalEnabled by remember { mutableStateOf(context.getSharedPreferences("settings", 0).getBoolean("virustotal_enabled", false)) }
     var autoBlock by remember { mutableStateOf(context.getSharedPreferences("settings", 0).getBoolean("auto_block", false)) }
@@ -130,6 +131,7 @@ fun ScamGuardRoot(activity: ComponentActivity, refreshKey: Int, incomingIntent: 
     var sampleResult by remember { mutableStateOf<RiskAssessment?>(null) }
     var fileAssessment by remember { mutableStateOf<FileAssessment?>(null) }
     var scanningFile by remember { mutableStateOf(false) }
+    var checkingLinks by remember { mutableStateOf(false) }
     var virusTotalBusy by remember { mutableStateOf(false) }
     var pendingUpload by remember { mutableStateOf(false) }
     var scannedUri by remember { mutableStateOf<Uri?>(null) }
@@ -139,6 +141,7 @@ fun ScamGuardRoot(activity: ComponentActivity, refreshKey: Int, incomingIntent: 
         callRole = hasCallScreeningRole(context)
         scanMessages = context.getSharedPreferences("settings", 0).getBoolean("scan_messages", false)
         scanNotificationLinks = context.getSharedPreferences("settings", 0).getBoolean("scan_notification_links", false)
+        googleLinkCheck = context.getSharedPreferences("settings", 0).getBoolean("google_link_check", false)
         scanDownloads = context.getSharedPreferences("settings", 0).getBoolean("scan_downloads", true)
         autoBlock = context.getSharedPreferences("settings", 0).getBoolean("auto_block", false)
         notificationPermission = Build.VERSION.SDK_INT < 33 || activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED
@@ -237,7 +240,7 @@ fun ScamGuardRoot(activity: ComponentActivity, refreshKey: Int, incomingIntent: 
             Box(Modifier.fillMaxSize().padding(insets).background(Brush.verticalGradient(listOf(Color(0xFF091724), Ink)))) {
                 if (privacyOpen) {
                     PrivacyScreen(onBack = { privacyOpen = false }, onClear = {
-                        LocalVault.clear(context); LocalThreatDatabase.clear(context); events.clear(); privacyOpen = false
+                        LocalVault.clear(context); LocalThreatDatabase.clear(context); SafeBrowsingClient.clear(context); events.clear(); privacyOpen = false
                     })
                 } else when (screen) {
                     Destination.Home -> HomeScreen(
@@ -245,6 +248,8 @@ fun ScamGuardRoot(activity: ComponentActivity, refreshKey: Int, incomingIntent: 
                         scanMessages = scanMessages && notificationAccess,
                         callRole = callRole,
                         scanNotificationLinks = scanNotificationLinks && notificationAccess,
+                        googleLinkCheck = googleLinkCheck,
+                        checkingLinks = checkingLinks,
                         onOpenEvents = { screen = Destination.Events },
                         onOpenProtection = { screen = Destination.Protection },
                         sampleText = sampleText,
@@ -260,9 +265,56 @@ fun ScamGuardRoot(activity: ComponentActivity, refreshKey: Int, incomingIntent: 
                             if (sampleText.isNotBlank()) {
                                 val assessment = LocalRiskAnalyzer.inspect(sampleText)
                                 sampleResult = assessment
-                                LocalVault.add(context, ScanEvent(kind = "message", source = "Ручная проверка", title = assessment.title,
-                                    content = sampleText.take(1500), level = assessment.level))
-                                refresh()
+                                val urls = LocalRiskAnalyzer.extractLinks(sampleText)
+                                val event = ScanEvent(kind = if (urls.isNotEmpty()) "link" else "message", source = "Ручная проверка",
+                                    title = assessment.title, content = sampleText.take(1500), level = assessment.level)
+                                if (urls.isNotEmpty() && googleLinkCheck) coroutineScope.launch {
+                                    checkingLinks = true
+                                    val checked = withContext(Dispatchers.IO) { SafeBrowsingClient.checkUrls(context, urls) }
+                                    val linkResults = urls.map { url ->
+                                        val verdict = checked[url] ?: SafeBrowsingVerdict("unavailable", message = "Для этого адреса результат не получен.")
+                                        url to LocalRiskAnalyzer.applySafeBrowsing(LocalRiskAnalyzer.inspectUrl(url), verdict)
+                                    }
+                                    val severity = listOf("high", "medium", "low", "unknown").first { level ->
+                                        (assessment.level == level) || linkResults.any { it.second.level == level }
+                                    }
+                                    val title = when {
+                                        linkResults.any { it.second.onlineStatus == "Найдена в базе угроз" } -> "Google обнаружил опасную ссылку"
+                                        severity == "high" -> assessment.title
+                                        severity == "medium" -> assessment.title
+                                        linkResults.all { it.second.level == "low" } -> "В проверенной базе угроз совпадений нет"
+                                        linkResults.any { it.second.onlineStatus == "Онлайн-проверка недоступна" } -> "Не все ссылки удалось проверить"
+                                        else -> linkResults.firstOrNull()?.second?.title ?: assessment.title
+                                    }
+                                    val finalAssessment = assessment.copy(level = severity, title = title,
+                                        destination = linkResults.firstOrNull()?.second?.destination,
+                                        onlineStatus = when {
+                                            linkResults.any { it.second.onlineStatus == "Найдена в базе угроз" } -> "Google Safe Browsing нашёл угрозу"
+                                            linkResults.all { it.second.onlineStatus == "Совпадений в базе не найдено" } -> "Все адреса сверены: совпадений нет"
+                                            linkResults.any { it.second.onlineStatus == "Онлайн-проверка недоступна" } -> "Часть адресов не удалось сверить"
+                                            else -> "Онлайн-проверка завершена"
+                                        },
+                                        reasons = (assessment.reasons + linkResults.flatMap { (url, item) ->
+                                            listOf("Сайт по ссылке: ${item.destination ?: "не удалось определить"} ($url)") + item.reasons
+                                        }).distinct())
+                                    sampleResult = finalAssessment
+                                    LocalVault.add(context, event.copy(title = finalAssessment.title,
+                                        content = (finalAssessment.reasons.joinToString("\n") + "\nСтатус: ${finalAssessment.onlineStatus}").take(1500), level = finalAssessment.level))
+                                    checkingLinks = false
+                                    refresh()
+                                } else {
+                                    if (urls.isNotEmpty()) {
+                                        val destinations = urls.map { url ->
+                                            val local = LocalRiskAnalyzer.inspectUrl(url)
+                                            "Сайт по ссылке: ${local.destination ?: "не удалось определить"}. Онлайн-проверка Google Safe Browsing выключена."
+                                        }
+                                        sampleResult = assessment.copy(destination = urls.firstOrNull()?.let { LocalRiskAnalyzer.inspectUrl(it).destination },
+                                            reasons = (assessment.reasons + destinations).distinct())
+                                    }
+                                    LocalVault.add(context, event.copy(content = if (urls.isEmpty()) sampleText.take(1500) else
+                                        (sampleResult!!.reasons.joinToString("\n") + "\n" + urls.joinToString("\n")).take(1500)))
+                                    refresh()
+                                }
                             }
                         }
                     )
@@ -271,6 +323,7 @@ fun ScamGuardRoot(activity: ComponentActivity, refreshKey: Int, incomingIntent: 
                         notificationAccess = notificationAccess,
                         scanMessages = scanMessages,
                         scanNotificationLinks = scanNotificationLinks,
+                        googleLinkCheck = googleLinkCheck,
                         scanDownloads = scanDownloads,
                         virusTotalEnabled = virusTotalEnabled,
                         contactPermission = contactPermission,
@@ -284,6 +337,10 @@ fun ScamGuardRoot(activity: ComponentActivity, refreshKey: Int, incomingIntent: 
                         onToggleNotificationLinks = { enabled ->
                             context.getSharedPreferences("settings", 0).edit().putBoolean("scan_notification_links", enabled).apply(); refresh()
                             if (enabled && !notificationAccess) openNotificationListenerSettings(context)
+                        },
+                        onToggleGoogleLinkCheck = { enabled ->
+                            context.getSharedPreferences("settings", 0).edit().putBoolean("google_link_check", enabled).apply()
+                            googleLinkCheck = enabled
                         },
                         onToggleDownloads = { enabled ->
                             context.getSharedPreferences("settings", 0).edit().putBoolean("scan_downloads", enabled).apply(); refresh()
@@ -347,6 +404,7 @@ private fun Page(modifier: Modifier = Modifier, content: @Composable androidx.co
 @Composable
 private fun HomeScreen(
     events: List<ScanEvent>, scanMessages: Boolean, callRole: Boolean, scanNotificationLinks: Boolean,
+    googleLinkCheck: Boolean, checkingLinks: Boolean,
     onOpenEvents: () -> Unit, onOpenProtection: () -> Unit,
     sampleText: String, onSampleTextChange: (String) -> Unit,
     sampleResult: RiskAssessment?, fileAssessment: FileAssessment?, scanningFile: Boolean, virusTotalBusy: Boolean,
@@ -396,14 +454,14 @@ private fun HomeScreen(
                     Spacer(Modifier.width(8.dp))
                     Text("Данные остаются на телефоне", color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                 }
-                Text("История хранится в зашифрованном файле. Интернет используется только при включённой проверке VirusTotal: сначала отправляется SHA-256 файла, а сам файл - только после отдельного подтверждения.", color = TextSoft, fontSize = 12.sp, lineHeight = 18.sp)
+                Text("История хранится в зашифрованном файле. Онлайн-проверка ссылок и хешей файлов выключена, пока ты отдельно не включишь её в разделе «Защита».", color = TextSoft, fontSize = 12.sp, lineHeight = 18.sp)
                 Text("Подключить защиту", color = Teal, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable(onClick = onOpenProtection))
             }
         }
 
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text("Быстрая проверка", color = TextMain, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-            Text("Локально", color = Teal, fontSize = 11.sp)
+            Text(if (googleLinkCheck) "Google Safe Browsing" else "Локально", color = Teal, fontSize = 11.sp)
         }
         Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Panel)) {
             Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
@@ -411,8 +469,8 @@ private fun HomeScreen(
                     .clip(RoundedCornerShape(12.dp)).background(Ink).border(1.dp, Border, RoundedCornerShape(12.dp)).padding(14.dp),
                     textStyle = androidx.compose.ui.text.TextStyle(color = TextMain, fontSize = 14.sp), cursorBrush = SolidColor(Teal),
                     decorationBox = { inner -> Box { if (sampleText.isEmpty()) Text("Вставьте текст сообщения или ссылку", color = TextSoft, fontSize = 13.sp); inner() } })
-                Button(onClick = onAnalyze, enabled = sampleText.isNotBlank(), colors = ButtonDefaults.buttonColors(containerColor = Teal, contentColor = Ink), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
-                    Text("Проверить текст", fontWeight = FontWeight.Bold)
+                Button(onClick = onAnalyze, enabled = sampleText.isNotBlank() && !checkingLinks, colors = ButtonDefaults.buttonColors(containerColor = Teal, contentColor = Ink), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+                    Text(if (checkingLinks) "Сверяю с базой угроз…" else "Проверить текст", fontWeight = FontWeight.Bold)
                 }
                 sampleResult?.let { result ->
                     AssessmentLine(result)
@@ -476,9 +534,10 @@ private fun EventsScreen(events: List<ScanEvent>, onMarkSpam: (String) -> Unit) 
 @Composable
 private fun ProtectionScreen(
     notificationAccess: Boolean, scanMessages: Boolean, scanNotificationLinks: Boolean, callRole: Boolean, autoBlock: Boolean,
+    googleLinkCheck: Boolean,
     scanDownloads: Boolean, virusTotalEnabled: Boolean, contactPermission: Boolean,
     notificationPermission: Boolean,
-    onToggleMessages: (Boolean) -> Unit, onToggleNotificationLinks: (Boolean) -> Unit,
+    onToggleMessages: (Boolean) -> Unit, onToggleNotificationLinks: (Boolean) -> Unit, onToggleGoogleLinkCheck: (Boolean) -> Unit,
     onToggleDownloads: (Boolean) -> Unit,
     onToggleVirusTotal: (Boolean) -> Unit,
     onRequestContacts: () -> Unit,
@@ -498,6 +557,11 @@ private fun ProtectionScreen(
         FeatureCard(Icons.Outlined.Security, "Ссылки в уведомлениях", "По желанию проверяет адреса в уведомлениях приложений и показывает предупреждение. Функция получает текст уведомлений, но сохраняет только подозрительные ссылки. Если отдельно включена проверка сообщений, их история сохраняется в шифрованном виде. Обработка выполняется на телефоне.", notificationAccess && scanNotificationLinks) {
             ToggleRow("Искать подозрительные ссылки", scanNotificationLinks, onToggleNotificationLinks)
             if (!notificationAccess) Text("Сначала разрешите ограниченные настройки в карточке приложения Android, если система блокирует доступ.", color = TextSoft, fontSize = 11.sp)
+        }
+
+        FeatureCard(Icons.Outlined.Security, "Проверка ссылок по Google", "Отправляет только найденные URL, не текст сообщения, в Google Safe Browsing. Результат показывает совпадения с известной базой угроз и домен ссылки. Короткие и перенаправляющие ссылки могут скрывать конечную страницу; отсутствие совпадения не гарантирует безопасность.", googleLinkCheck) {
+            ToggleRow("Включить онлайн-проверку ссылок", googleLinkCheck, onToggleGoogleLinkCheck)
+            if (googleLinkCheck) Text("Не включай проверку для ссылок с персональными токенами или приватными параметрами: полный URL будет передан Google.", color = Amber, fontSize = 11.sp, lineHeight = 15.sp)
         }
 
         FeatureCard(Icons.Outlined.InsertDriveFile, "Автопроверка загрузок", "Проверяет APK и другие исполняемые файлы, о завершении которых сообщает системный загрузчик Android. Не все браузеры используют его; проверка не блокирует установку и не заменяет антивирус.", scanDownloads) {
@@ -579,9 +643,9 @@ private fun ProtectionScreen(
 @Composable
 private fun PrivacyScreen(onBack: () -> Unit, onClear: () -> Unit) {
     Page {
-        ScreenTitle("Локальная приватность", "ScamGuard не отправляет сообщения и номера на сервер.")
+        ScreenTitle("Локальная приватность", "Сообщения и номера остаются на телефоне. Проверка ссылок отправляет URL в Google только по отдельному переключателю.")
         FeatureCard(Icons.Outlined.Lock, "Шифрование на устройстве", "История событий хранится в приложении и шифруется ключом Android Keystore. Резервное копирование приложения отключено.", true) { }
-        FeatureCard(Icons.Outlined.Security, "Сеть только для VirusTotal", "При выключенной функции запросов нет. При включении отправляется только хеш файла. Сам файл передаётся только после отдельного подтверждения; VirusTotal может делиться образцами с партнёрами.", true) { }
+        FeatureCard(Icons.Outlined.Security, "Онлайн-проверки по выбору", "Google Safe Browsing получает только URL и только при включённой онлайн-проверке ссылок. VirusTotal получает SHA-256 только при отдельном переключателе; файл передаётся только после подтверждения.", true) { }
         FeatureCard(Icons.Outlined.PhoneInTalk, "Доступ к контактам по желанию", "Без разрешения контактов имя звонящего не показывается. При разрешении ScamGuard ищет только совпадающий номер на устройстве.", true) { }
         FeatureCard(Icons.Outlined.DeleteOutline, "Очистить локальные данные", "Удалит сохранённые события и локальный кэш распознанных хешей VirusTotal.", false) {
             Button(onClick = onClear, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF45232B), contentColor = Red), shape = RoundedCornerShape(12.dp)) {
@@ -632,7 +696,7 @@ private fun EventCard(event: ScanEvent, onMarkSpam: () -> Unit) {
                     Text(event.title, color = TextMain, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                     Text("${event.source} · ${DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(event.createdAt))}", color = TextSoft, fontSize = 10.sp)
                 }
-                Text(when (event.level) { "high" -> "РИСК"; "medium" -> "ВНИМАНИЕ"; "contact" -> "КОНТАКТ"; else -> "НЕИЗВЕСТНО" }, color = accent, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                Text(when (event.level) { "high" -> "УГРОЗА"; "medium" -> "ПРОВЕРЬТЕ"; "low" -> "НЕТ СОВПАДЕНИЙ"; "contact" -> "КОНТАКТ"; else -> "НЕИЗВЕСТНО" }, color = accent, fontSize = 9.sp, fontWeight = FontWeight.Bold)
             }
             if (event.content.isNotBlank()) Text(event.content, color = TextSoft, fontSize = 12.sp, lineHeight = 17.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
             if (event.kind == "call" && event.verdict != "spam") {
@@ -673,6 +737,8 @@ private fun AssessmentLine(assessment: RiskAssessment) {
     val accent = when (assessment.level) { "high" -> Red; "medium", "unknown" -> Amber; else -> Teal }
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(accent.copy(alpha = .09f)).padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Text(assessment.title, color = accent, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+        assessment.destination?.let { Text("Сайт по адресу: $it", color = TextMain, fontSize = 11.sp, lineHeight = 16.sp) }
+        assessment.onlineStatus?.let { Text("Google Safe Browsing: $it", color = if (assessment.level == "low") Teal else TextSoft, fontSize = 11.sp) }
         assessment.reasons.forEach { Text("• $it", color = TextSoft, fontSize = 11.sp, lineHeight = 16.sp) }
         Text("Предварительный анализ, не гарантия безопасности.", color = TextSoft, fontSize = 10.sp)
     }
@@ -684,7 +750,8 @@ private fun FileAssessmentCard(assessment: FileAssessment, virusTotalBusy: Boole
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(accent.copy(alpha = .09f)).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(assessment.title, color = accent, fontWeight = FontWeight.Bold, fontSize = 13.sp)
         Text(assessment.name, color = TextMain, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        assessment.reasons.forEach { Text("• $it", color = TextSoft, fontSize = 11.sp, lineHeight = 16.sp) }
+        assessment.reasons.filterNot { assessment.virusTotal != null && it.startsWith("ScamGuard не подключён к антивирусной базе") }
+            .forEach { Text("• $it", color = TextSoft, fontSize = 11.sp, lineHeight = 16.sp) }
         assessment.virusTotal?.let { vt ->
             val verdict = when {
                 vt.status == "found" && vt.detections > 0 -> "VirusTotal: ${vt.detections} срабатываний"

@@ -5,7 +5,7 @@ const json = (value, status = 200) => new Response(JSON.stringify(value), {
 export async function onRequestGet({ params, env }) {
   if (!env.VIRUSTOTAL_API_KEY) return json({ status: "unavailable", message: "VirusTotal не настроен на сервере." }, 503);
   const id = String(params.id || "");
-  if (!/^[A-Za-z0-9_-]{1,180}$/.test(id)) return json({ status: "invalid", message: "Некорректный идентификатор анализа." }, 400);
+  if (!/^[A-Za-z0-9_+/=-]{1,512}$/.test(id)) return json({ status: "invalid", message: "Некорректный идентификатор анализа." }, 400);
   try {
     const response = await fetch(`https://www.virustotal.com/api/v3/analyses/${encodeURIComponent(id)}`, { headers: { "x-apikey": env.VIRUSTOTAL_API_KEY } });
     if (!response.ok) return json({ status: response.status === 429 ? "quota" : "unavailable", message: "Не удалось получить результат VirusTotal." }, 502);

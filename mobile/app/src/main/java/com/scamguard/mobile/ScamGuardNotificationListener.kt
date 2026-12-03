@@ -40,12 +40,39 @@ class ScamGuardNotificationListener : NotificationListenerService() {
 
         // For non-message notifications only URLs are analyzed and stored; other notification text is discarded.
         if (scanLinks) {
-            LocalRiskAnalyzer.extractLinks("$title\n$text").forEach { url ->
+            val urls = LocalRiskAnalyzer.extractLinks("$title\n$text")
+            if (urls.isNotEmpty() && prefs.getBoolean("google_link_check", false)) {
+                Thread {
+                    val online = SafeBrowsingClient.checkUrls(this, urls)
+                    urls.forEach { url ->
+                        val local = LocalRiskAnalyzer.inspectUrl(url)
+                        val verdict = online[url] ?: SafeBrowsingVerdict("unavailable", message = "Для этого адреса результат базы не получен.")
+                        val assessment = LocalRiskAnalyzer.applySafeBrowsing(local, verdict)
+                        val details = buildString {
+                            append("Адрес сайта: ").append(assessment.destination ?: "не удалось определить")
+                            append("\nСсылка: ").append(url)
+                            assessment.onlineStatus?.let { append("\nБаза угроз: ").append(it) }
+                            assessment.reasons.forEach { append("\n• ").append(it) }
+                        }.take(1500)
+                        LocalVault.add(this, ScanEvent(kind = "link", source = source, title = assessment.title,
+                            content = details, level = assessment.level))
+                        if (assessment.level == "high" || assessment.level == "medium") {
+                            showWarning(source, assessment.title, "${assessment.destination.orEmpty()} · ${assessment.reasons.firstOrNull().orEmpty()}")
+                        }
+                    }
+                }.apply { isDaemon = true; start() }
+            } else urls.forEach { url ->
                 val assessment = LocalRiskAnalyzer.inspectUrl(url)
+                val details = buildString {
+                    append("Адрес сайта: ").append(assessment.destination ?: "не удалось определить")
+                    append("\nСсылка: ").append(url)
+                    append("\nОнлайн-проверка Google Safe Browsing выключена.")
+                    assessment.reasons.forEach { append("\n• ").append(it) }
+                }.take(1500)
+                LocalVault.add(this, ScanEvent(kind = "link", source = source, title = assessment.title,
+                    content = details, level = assessment.level))
                 if (assessment.level == "high" || assessment.level == "medium") {
-                    LocalVault.add(this, ScanEvent(kind = "link", source = source, title = assessment.title,
-                        content = "$url\n${assessment.reasons.joinToString(" ")}".take(1500), level = assessment.level))
-                    showWarning(source, assessment.title, assessment.reasons.firstOrNull().orEmpty())
+                    showWarning(source, assessment.title, "${assessment.destination.orEmpty()} · ${assessment.reasons.firstOrNull().orEmpty()}")
                 }
             }
         }

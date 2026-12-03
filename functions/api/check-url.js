@@ -57,8 +57,11 @@ export async function onRequestPost({ request, env }) {
     if (error instanceof RangeError) return json({ status: "unavailable", error: "request_too_large" }, 413);
     return json({ status: "unavailable", error: "invalid_json" }, 400);
   }
-  const url = parsePublicWebUrl(input?.url);
-  if (!url) return json({ status: "unavailable", error: "invalid_url" }, 400);
+  const isBatch = Array.isArray(input?.urls);
+  const values = isBatch ? input.urls : [input?.url];
+  if (values.length < 1 || values.length > 5) return json({ status: "unavailable", error: "invalid_url_count" }, 400);
+  const urls = values.map(parsePublicWebUrl);
+  if (urls.some((url) => !url)) return json({ status: "unavailable", error: "invalid_url" }, 400);
 
   const endpoint = new URL("https://safebrowsing.googleapis.com/v4/threatMatches:find");
   endpoint.searchParams.set("key", env.GOOGLE_SAFE_BROWSING_API_KEY);
@@ -74,7 +77,7 @@ export async function onRequestPost({ request, env }) {
           threatTypes: ["MALWARE", "SOCIAL_ENGINEERING", "UNWANTED_SOFTWARE"],
           platformTypes: ["ANY_PLATFORM"],
           threatEntryTypes: ["URL"],
-          threatEntries: [{ url: url.href }]
+          threatEntries: urls.map((url) => ({ url: url.href }))
         }
       })
     });
@@ -111,6 +114,13 @@ export async function onRequestPost({ request, env }) {
     return json({ status: "unavailable", error: "invalid_upstream_response", contentType }, 502);
   }
   const matches = Array.isArray(data.matches) ? data.matches : [];
+  if (isBatch) return json({ status: "batch", results: urls.map((url) => {
+    const found = matches.filter((match) => {
+      try { return new URL(match.threat?.url).href === url.href; } catch { return false; }
+    });
+    return { url: url.href, status: found.length ? "threat" : "no_match",
+      threatTypes: [...new Set(found.map((match) => match.threatType).filter((type) => typeof type === "string"))] };
+  }) });
   if (matches.length) return json({ status: "threat", threatTypes: [...new Set(matches.map((match) => match.threatType).filter((type) => typeof type === "string"))] });
   return json({ status: "no_match" });
 }

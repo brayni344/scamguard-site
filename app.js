@@ -78,10 +78,10 @@ function assessUrl(raw) {
   const pathAndQuery = `${url.pathname}${url.search}`;
   const invalidHost = hasInvalidDnsHostname(host);
   if (invalidHost) reasons.push("В доменном имени есть символы или части, не соответствующие обычному формату интернет-доменов. Такой адрес может быть подделан или введён с ошибкой.");
-  if (url.username || url.password) reasons.push("В адрес встроены данные для входа — это часто используют для маскировки настоящего сайта.");
+  if (url.username || url.password) reasons.push("В адрес встроены данные для входа - это часто используют для маскировки настоящего сайта.");
   if (host.startsWith("xn--") || host.split(".").some((part) => part.startsWith("xn--"))) reasons.push("В домене есть международные символы в кодировке Punycode; проверьте его особенно внимательно.");
   if (/^(\d{1,3}\.){3}\d{1,3}$/.test(host) || host.includes(":")) reasons.push("Вместо обычного доменного имени используется IP-адрес.");
-  if (shorteners.has(host)) reasons.push("Ссылка сокращена — конечный адрес скрыт.");
+  if (shorteners.has(host)) reasons.push("Ссылка сокращена - конечный адрес скрыт.");
   if (host.split(".").length > 5) reasons.push("У адреса необычно много поддоменов.");
   if (knownRiskyTlds.has(host.split(".").at(-1))) reasons.push("Доменная зона иногда встречается у одноразовых или маскирующих сайтов; сама по себе она не доказывает мошенничество.");
   if (suspiciousExtensions.test(url.pathname)) reasons.push("Ссылка ведёт на исполняемый файл, который может запускать программы на устройстве.");
@@ -90,7 +90,7 @@ function assessUrl(raw) {
   const isIp = /^(\d{1,3}\.){3}\d{1,3}$/.test(host);
   const highRisk = invalidHost || url.username || url.password || isIp || suspiciousExtensions.test(url.pathname);
   const level = highRisk ? "danger" : reasons.length ? "warn" : "unknown";
-  const title = level === "danger" ? (invalidHost ? "Домен некорректен — не открывайте ссылку" : "Обнаружены опасные признаки") : level === "warn" ? "Ссылка выглядит подозрительно" : "Безопасность не подтверждена";
+  const title = level === "danger" ? (invalidHost ? "Домен некорректен - не открывайте ссылку" : "Обнаружены опасные признаки") : level === "warn" ? "Ссылка выглядит подозрительно" : "Безопасность не подтверждена";
   if (level === "unknown") reasons.push("Локальные признаки риска не найдены, но список известных вредоносных сайтов не подключён. Это не означает, что ссылка безопасна.");
   else reasons.push("Это предварительный анализ признаков; без актуальной базы угроз нельзя подтвердить, что сайт вредоносный или безопасный.");
   return { level, title, reasons, meta: `Домен: ${host}` };
@@ -113,7 +113,7 @@ $("#link-form").addEventListener("submit", async (event) => {
       renderResult(output, "unknown", "Для онлайн-проверки нужен сервер", [
         ...result.reasons,
         "Эта версия открыта на GitHub Pages. Он размещает только статические файлы и не запускает серверную функцию Google Safe Browsing.",
-        "Чтобы включить проверку по базе угроз, разверните проект на Cloudflare Pages и добавьте GOOGLE_SAFE_BROWSING_API_KEY в Secrets. Пока адрес не проверен по онлайн-базе — не считайте его безопасным."
+        "Чтобы включить проверку по базе угроз, разверните проект на Cloudflare Pages и добавьте GOOGLE_SAFE_BROWSING_API_KEY в Secrets. Пока адрес не проверен по онлайн-базе - не считайте его безопасным."
       ], result.meta);
       return;
     }
@@ -148,7 +148,7 @@ $("#link-form").addEventListener("submit", async (event) => {
         quota_exceeded: "Исчерпан доступный лимит запросов Google Safe Browsing. Попробуйте позже и проверьте квоты проекта Google Cloud.",
         request_too_large: "Запрос слишком большой. Уменьшите адрес и попробуйте снова."
       };
-      const explanation = explanations[report.error] || "Не удалось получить ответ от базы угроз. Результат неизвестен — повторите позже и не считайте ссылку безопасной.";
+      const explanation = explanations[report.error] || "Не удалось получить ответ от базы угроз. Результат неизвестен - повторите позже и не считайте ссылку безопасной.";
       renderResult(output, result.level === "warn" ? "warn" : "unknown", "Безопасность не подтверждена", [...result.reasons, explanation], result.meta);
     }
   } catch {

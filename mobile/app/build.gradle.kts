@@ -6,7 +6,7 @@ plugins {
 android {
     namespace = "com.scamguard.mobile"
     compileSdk = 37
-    compileSdkMinor = 0
+    compileSdkMinor = 2
 
     defaultConfig {
         applicationId = "com.scamguard.mobile"

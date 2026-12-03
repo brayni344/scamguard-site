@@ -22,18 +22,25 @@ data class ScanEvent(
     val content: String,
     val identifier: String = "",
     val level: String,
-    val verdict: String = "unknown"
+    val verdict: String = "unknown",
+    val dedupeKey: String = ""
 )
 
 object LocalVault {
     private const val keyAlias = "scamguard-local-vault"
     private const val fileName = "local-events.enc"
+    private const val duplicateWindowMs = 60_000L
     private val lock = Any()
 
     fun events(context: Context): List<ScanEvent> = synchronized(lock) { readEvents(context) }
 
     fun add(context: Context, event: ScanEvent) = synchronized(lock) {
-        val updated = (readEvents(context).filterNot { it.id == event.id } + event)
+        val current = readEvents(context)
+        val duplicate = event.dedupeKey.takeIf(String::isNotBlank)?.let { key ->
+            current.firstOrNull { it.dedupeKey == key && event.createdAt - it.createdAt in 0..duplicateWindowMs }
+        }
+        val savedEvent = if (duplicate != null) event.copy(id = duplicate.id, createdAt = duplicate.createdAt) else event
+        val updated = (current.filterNot { it.id == savedEvent.id } + savedEvent)
             .sortedByDescending { it.createdAt }
             .take(150)
         writeEvents(context, updated)
@@ -67,8 +74,26 @@ object LocalVault {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.DECRYPT_MODE, secretKey(), GCMParameterSpec(128, iv))
             val array = JSONArray(String(cipher.doFinal(ciphertext), Charsets.UTF_8))
-            (0 until array.length()).map { index -> array.getJSONObject(index).toEvent() }
+            val events = (0 until array.length()).map { index -> array.getJSONObject(index).toEvent() }
+            deduplicate(events)
         }.getOrDefault(emptyList())
+    }
+
+    private fun deduplicate(events: List<ScanEvent>): List<ScanEvent> {
+        val latestByKey = mutableMapOf<String, Long>()
+        return events.sortedByDescending { it.createdAt }.filter { event ->
+            val key = when {
+                event.dedupeKey.isNotBlank() -> "${event.kind}:${event.dedupeKey}"
+                event.kind == "message" -> "legacy:${event.source}:${event.title}:${event.content}"
+                else -> return@filter true
+            }
+            val previous = latestByKey[key]
+            if (previous != null && previous - event.createdAt in 0L..duplicateWindowMs) false
+            else {
+                latestByKey[key] = event.createdAt
+                true
+            }
+        }
     }
 
     private fun writeEvents(context: Context, events: List<ScanEvent>) {
@@ -98,13 +123,14 @@ object LocalVault {
 
     private fun ScanEvent.toJson() = JSONObject().apply {
         put("id", id); put("createdAt", createdAt); put("kind", kind); put("source", source)
-        put("title", title); put("content", content); put("identifier", identifier)
+        put("title", title); put("content", content); put("identifier", identifier); put("dedupeKey", dedupeKey)
         put("level", level); put("verdict", verdict)
     }
 
     private fun JSONObject.toEvent() = ScanEvent(
         id = optString("id"), createdAt = optLong("createdAt"), kind = optString("kind"),
         source = optString("source"), title = optString("title"), content = optString("content"),
-        identifier = optString("identifier"), level = optString("level"), verdict = optString("verdict")
+        identifier = optString("identifier"), level = optString("level"), verdict = optString("verdict"),
+        dedupeKey = optString("dedupeKey")
     )
 }

@@ -8,6 +8,7 @@ import android.content.Intent
 import android.os.Build
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import java.security.MessageDigest
 
 class ScamGuardNotificationListener : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification) {
@@ -20,10 +21,15 @@ class ScamGuardNotificationListener : NotificationListenerService() {
         val notification = sbn.notification ?: return
         val extras = notification.extras ?: return
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty().take(180)
+        val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString().orEmpty()
+        val singleText = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
+        val textLines = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES).orEmpty()
         val text = buildString {
-            append(extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString().orEmpty())
-            if (isBlank()) append(extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty())
-            extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)?.forEach { append(" ").append(it) }
+            when {
+                bigText.isNotBlank() -> append(bigText)
+                singleText.isNotBlank() -> append(singleText)
+                else -> textLines.forEach { append(" ").append(it) }
+            }
         }.trim().take(1500)
         if (title.isBlank() && text.isBlank()) return
 
@@ -34,7 +40,8 @@ class ScamGuardNotificationListener : NotificationListenerService() {
         if (scanMessages && messageLike) {
             val assessment = LocalRiskAnalyzer.inspect("$title\n$text")
             LocalVault.add(this, ScanEvent(kind = "message", source = source, title = assessment.title,
-                content = listOf(title, text).filter(String::isNotBlank).joinToString("\n"), level = assessment.level))
+                content = listOf(title, text).filter(String::isNotBlank).joinToString("\n"), level = assessment.level,
+                dedupeKey = notificationDedupeKey(sbn, "message", title, text)))
             if (assessment.level == "high" || assessment.level == "medium") showWarning(source, assessment.title, assessment.reasons.firstOrNull().orEmpty())
         }
 
@@ -55,7 +62,8 @@ class ScamGuardNotificationListener : NotificationListenerService() {
                             assessment.reasons.forEach { append("\n• ").append(it) }
                         }.take(1500)
                         LocalVault.add(this, ScanEvent(kind = "link", source = source, title = assessment.title,
-                            content = details, level = assessment.level))
+                            content = details, level = assessment.level,
+                            dedupeKey = notificationDedupeKey(sbn, "link", title, url)))
                         if (assessment.level == "high" || assessment.level == "medium") {
                             showWarning(source, assessment.title, "${assessment.destination.orEmpty()} · ${assessment.reasons.firstOrNull().orEmpty()}")
                         }
@@ -70,13 +78,19 @@ class ScamGuardNotificationListener : NotificationListenerService() {
                     assessment.reasons.forEach { append("\n• ").append(it) }
                 }.take(1500)
                 LocalVault.add(this, ScanEvent(kind = "link", source = source, title = assessment.title,
-                    content = details, level = assessment.level))
+                    content = details, level = assessment.level,
+                    dedupeKey = notificationDedupeKey(sbn, "link", title, url)))
                 if (assessment.level == "high" || assessment.level == "medium") {
                     showWarning(source, assessment.title, "${assessment.destination.orEmpty()} · ${assessment.reasons.firstOrNull().orEmpty()}")
                 }
             }
         }
     }
+
+    private fun notificationDedupeKey(sbn: StatusBarNotification, kind: String, title: String, content: String): String =
+        MessageDigest.getInstance("SHA-256")
+            .digest("${sbn.packageName}|${sbn.key}|$kind|${title.trim()}|${content.trim()}".toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
 
     private fun showWarning(source: String, title: String, reason: String) {
         val manager = getSystemService(NotificationManager::class.java)

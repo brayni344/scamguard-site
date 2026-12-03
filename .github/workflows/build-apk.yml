@@ -30,8 +30,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create v0.6.0 dist/ScamGuard.apk \
+          gh release create v0.6.1 dist/ScamGuard.apk \
             --repo "${{ github.repository }}" \
             --target "${{ github.sha }}" \
-            --title "ScamGuard Android 0.6.0 (тестовая сборка)" \
-            --notes "Добавлена опциональная проверка URL Google Safe Browsing, отображение домена и понятные статусы угроз. Исправлен разбор идентификаторов анализа VirusTotal. Онлайн-проверка выключена по умолчанию и не является гарантией безопасности. Не отключайте Google Play Защиту ради установки."
+            --title "ScamGuard Android 0.6.1 (тестовая сборка)" \
+            --notes "Исправлены повторяющиеся события уведомлений в истории. Также доступны Google Safe Browsing, отображение домена и проверка VirusTotal. Онлайн-проверки не являются гарантией безопасности. Не отключайте Google Play Защиту ради установки."

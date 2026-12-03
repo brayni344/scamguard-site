@@ -132,17 +132,17 @@ $("#link-form").addEventListener("submit", async (event) => {
   const button = $("#link-form .scan-button");
   button.disabled = true;
   button.firstChild.textContent = "Проверяем… ";
+  const localRisk = result.level === "warn" || result.level === "danger";
+  const summary = (onlineMessage) => [
+    localRisk ? "Локальная проверка обнаружила подозрительные признаки." : "Локальная проверка не обнаружила подозрительных признаков.",
+    onlineMessage,
+    "Отсутствие совпадений не гарантирует безопасность сайта."
+  ];
   try {
-    if (location.hostname.endsWith(".github.io")) {
-      renderResult(output, "unknown", "Для онлайн-проверки нужен сервер", [
-        ...result.reasons,
-        "Эта версия открыта на GitHub Pages. Он размещает только статические файлы и не запускает серверную функцию Google Safe Browsing.",
-        "Чтобы включить проверку по базе угроз, разверните проект на Cloudflare Pages и добавьте GOOGLE_SAFE_BROWSING_API_KEY в Secrets. Пока адрес не проверен по онлайн-базе - не считайте его безопасным."
-      ], result.meta);
-      return;
-    }
-
-    const response = await fetch("/api/check-url", {
+    const apiUrl = location.hostname.endsWith(".github.io")
+      ? "https://scamguard-site.pages.dev/api/check-url"
+      : "/api/check-url";
+    const response = await fetch(apiUrl, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ url: $("#url-input").value.trim() }),
@@ -161,35 +161,22 @@ $("#link-form").addEventListener("submit", async (event) => {
         `База Google Safe Browsing отметила адрес: ${threatNames}.`,
         "Не открывайте ссылку и не вводите на ней личные данные."
       ];
-      renderResult(output, "danger", "Найдена в базе угроз", details, result.meta);
+      renderResult(output, "danger", "Найдена в базе угроз", [
+        ...details,
+        localRisk ? "Локальная проверка также обнаружила подозрительные признаки." : "Локальная проверка завершена."
+      ]);
     } else if (report.status === "no_match") {
-      const details = [...result.reasons, "Google Safe Browsing выполнил проверку и не нашёл адрес в списках известных угроз. Это положительный результат. База может ещё не знать о новых угрозах."];
-      const localRisk = result.level === "warn" || result.level === "danger";
+      const details = summary("Google Safe Browsing не нашёл совпадений в базе угроз.");
       renderResult(output, localRisk ? result.level : "safe",
-        localRisk ? "В базе угроз совпадений нет, но остались локальные признаки" : "Совпадений с известными угрозами нет",
-        details, result.meta);
+        localRisk ? "Проверка завершена - будьте осторожны" : "Проверка завершена",
+        details);
     } else {
-      const explanations = {
-        api_not_configured: "Google Safe Browsing пока не настроен. Добавьте GOOGLE_SAFE_BROWSING_API_KEY как Secret в Cloudflare Pages и перезапустите публикацию.",
-        api_key_invalid: "Google сообщает, что API-ключ недействителен. Проверьте, что в Cloudflare Secret вставлен полный ключ из нужного проекта Google Cloud - не отправляйте его в чат.",
-        api_key_restricted: "Google блокирует ключ из-за его ограничений. Для Cloudflare Workers оставьте ограничения приложения выключенными и разрешите Safe Browsing API в ограничениях API.",
-        api_not_enabled: "В проекте Google Cloud не включён Safe Browsing API. Включите его в том же проекте, где создан этот ключ.",
-        permission_denied: "Google отказал в доступе к Safe Browsing API для этого ключа или проекта. Проверьте настройки API и проекта Google Cloud.",
-        request_rejected: `Google отклонил запрос (HTTP ${report.httpStatus || "?"}${report.googleStatus ? `, ${report.googleStatus}` : ""}${report.googleReason ? `, ${report.googleReason}` : ""})${report.googleMessage ? `: ${report.googleMessage}` : ""}. Проверьте настройки Safe Browsing API в Google Cloud; значение ключа сайт не показывает.`,
-        quota_exceeded: "Исчерпан доступный лимит запросов Google Safe Browsing. Попробуйте позже и проверьте квоты проекта Google Cloud.",
-        threat_service_unreachable: report.reason === "timeout"
-          ? "Google Safe Browsing не ответил за 8 секунд. Результат неизвестен - повторите проверку позже."
-          : "Cloudflare не смог соединиться с Google Safe Browsing. Результат неизвестен - не считайте ссылку безопасной.",
-        invalid_upstream_response: "Google вернул неожиданный ответ. Результат неизвестен - не считайте ссылку безопасной.",
-        request_too_large: "Запрос слишком большой. Уменьшите адрес и попробуйте снова."
-      };
-      const explanation = explanations[report.error] || "Не удалось получить ответ от базы угроз. Результат неизвестен - повторите позже и не считайте ссылку безопасной.";
-      const kind = result.level === "danger" || result.level === "warn" ? result.level : "unknown";
-      renderResult(output, kind, "Безопасность не подтверждена", [...result.reasons, explanation], result.meta);
+      renderResult(output, localRisk ? result.level : "unknown", "Локальная проверка завершена",
+        summary("Не удалось проверить ссылку по онлайн-базе угроз."));
     }
   } catch {
-    const kind = result.level === "danger" || result.level === "warn" ? result.level : "unknown";
-    renderResult(output, kind, "Онлайн-проверка недоступна", [...result.reasons, "Список угроз не ответил. Ссылка не считается проверенной или безопасной."], result.meta);
+    renderResult(output, localRisk ? result.level : "unknown", "Локальная проверка завершена",
+      summary("Не удалось проверить ссылку по онлайн-базе угроз."));
   } finally {
     button.disabled = false;
     button.innerHTML = 'Проверить ссылку <span>→</span>';

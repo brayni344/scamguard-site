@@ -1,12 +1,33 @@
-function json(body, status = 200) {
+const allowedOrigins = new Set([
+  "https://brayni344.github.io",
+  "https://scamguard-site.pages.dev"
+]);
+
+function json(body, status = 200, request) {
+  const origin = request?.headers.get("origin") || "";
+  const headers = {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+    "Vary": "Origin"
+  };
+  if (allowedOrigins.has(origin)) headers["Access-Control-Allow-Origin"] = origin;
   return new Response(JSON.stringify(body), {
     status,
-    headers: {
-      "Content-Type": "application/json; charset=utf-8",
-      "Cache-Control": "no-store",
-      "X-Content-Type-Options": "nosniff"
-    }
+    headers
   });
+}
+
+export async function onRequestOptions({ request }) {
+  const origin = request.headers.get("origin") || "";
+  if (!allowedOrigins.has(origin)) return new Response(null, { status: 403 });
+  return new Response(null, { status: 204, headers: {
+    "Access-Control-Allow-Origin": origin,
+    "Access-Control-Allow-Methods": "POST, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type",
+    "Access-Control-Max-Age": "86400",
+    "Vary": "Origin"
+  } });
 }
 
 function parsePublicWebUrl(value) {
@@ -47,21 +68,21 @@ async function readJsonWithinLimit(request, maxBytes) {
 }
 
 export async function onRequestPost({ request, env }) {
-  if (!env.GOOGLE_SAFE_BROWSING_API_KEY) return json({ status: "unavailable", error: "api_not_configured" }, 503);
+  if (!env.GOOGLE_SAFE_BROWSING_API_KEY) return json({ status: "unavailable", error: "api_not_configured" }, 503, request);
   const length = Number(request.headers.get("content-length") || 0);
-  if (length > 8192) return json({ status: "unavailable", error: "request_too_large" }, 413);
+  if (length > 8192) return json({ status: "unavailable", error: "request_too_large" }, 413, request);
 
   let input;
   try { input = await readJsonWithinLimit(request, 8192); }
   catch (error) {
-    if (error instanceof RangeError) return json({ status: "unavailable", error: "request_too_large" }, 413);
-    return json({ status: "unavailable", error: "invalid_json" }, 400);
+    if (error instanceof RangeError) return json({ status: "unavailable", error: "request_too_large" }, 413, request);
+    return json({ status: "unavailable", error: "invalid_json" }, 400, request);
   }
   const isBatch = Array.isArray(input?.urls);
   const values = isBatch ? input.urls : [input?.url];
-  if (values.length < 1 || values.length > 5) return json({ status: "unavailable", error: "invalid_url_count" }, 400);
+  if (values.length < 1 || values.length > 5) return json({ status: "unavailable", error: "invalid_url_count" }, 400, request);
   const urls = values.map(parsePublicWebUrl);
-  if (urls.some((url) => !url)) return json({ status: "unavailable", error: "invalid_url" }, 400);
+  if (urls.some((url) => !url)) return json({ status: "unavailable", error: "invalid_url" }, 400, request);
 
   const endpoint = new URL("https://safebrowsing.googleapis.com/v4/threatMatches:find");
   endpoint.searchParams.set("key", env.GOOGLE_SAFE_BROWSING_API_KEY);
@@ -83,7 +104,7 @@ export async function onRequestPost({ request, env }) {
     });
   } catch (error) {
     const reason = error?.name === "TimeoutError" || error?.name === "AbortError" ? "timeout" : "network";
-    return json({ status: "unavailable", error: "threat_service_unreachable", reason }, 502);
+    return json({ status: "unavailable", error: "threat_service_unreachable", reason }, 502, request);
   }
   if (!response.ok) {
     let upstreamError = {};
@@ -104,14 +125,14 @@ export async function onRequestPost({ request, env }) {
     else if (/API_KEY_(SERVICE|HTTP_REFERRER|IP_ADDRESS|ANDROID_APP|IOS_APP)_BLOCKED|key.*(restricted|restriction)/.test(details + " " + message)) error = "api_key_restricted";
     else if (/PERMISSION_DENIED|permission denied/.test(details + " " + message)) error = "permission_denied";
     else if ([400, 403].includes(response.status)) error = "request_rejected";
-    return json({ status: "unavailable", error, httpStatus: response.status, googleCode, googleStatus, googleReason: rawReasons[0], googleMessage: googleMessage || undefined }, 502);
+    return json({ status: "unavailable", error, httpStatus: response.status, googleCode, googleStatus, googleReason: rawReasons[0], googleMessage: googleMessage || undefined }, 502, request);
   }
 
   let data;
   try { data = await response.json(); }
   catch {
     const contentType = response.headers.get("content-type") || "unknown";
-    return json({ status: "unavailable", error: "invalid_upstream_response", contentType }, 502);
+    return json({ status: "unavailable", error: "invalid_upstream_response", contentType }, 502, request);
   }
   const matches = Array.isArray(data.matches) ? data.matches : [];
   if (isBatch) return json({ status: "batch", results: urls.map((url) => {
@@ -120,7 +141,7 @@ export async function onRequestPost({ request, env }) {
     });
     return { url: url.href, status: found.length ? "threat" : "no_match",
       threatTypes: [...new Set(found.map((match) => match.threatType).filter((type) => typeof type === "string"))] };
-  }) });
-  if (matches.length) return json({ status: "threat", threatTypes: [...new Set(matches.map((match) => match.threatType).filter((type) => typeof type === "string"))] });
-  return json({ status: "no_match" });
+  }) }, 200, request);
+  if (matches.length) return json({ status: "threat", threatTypes: [...new Set(matches.map((match) => match.threatType).filter((type) => typeof type === "string"))] }, 200, request);
+  return json({ status: "no_match" }, 200, request);
 }

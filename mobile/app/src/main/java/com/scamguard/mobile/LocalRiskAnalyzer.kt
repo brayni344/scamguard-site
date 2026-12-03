@@ -74,7 +74,7 @@ object LocalRiskAnalyzer {
             val fakeBrand = knownSites.firstOrNull { (official, _) -> asciiHost.contains(official.substringBeforeLast('.')) && !isUnder(asciiHost, official) }
             if (fakeBrand != null) reasons += "Домен содержит название ${fakeBrand.second}, но адрес не принадлежит официальному домену ${fakeBrand.first}."
             if (parsed.scheme == "http") reasons += "Соединение использует HTTP без шифрования. Не вводите на такой странице пароли или платёжные данные."
-            if (listOf(".apk", ".exe", ".msi", ".scr").any { parsed.path.lowercase().endsWith(it) }) reasons += "Ссылка ведёт на скачивание исполняемого файла."
+            if (listOf(".apk", ".exe", ".msi", ".scr").any { parsed.path.orEmpty().lowercase().endsWith(it) }) reasons += "Ссылка ведёт на скачивание исполняемого файла."
         }
         return when {
             reasons.any { it.startsWith("Домен содержит название") || it.startsWith("В адресе есть данные") } || reasons.size >= 3 -> RiskAssessment("high", "Ссылка выглядит подозрительно", reasons, destination)

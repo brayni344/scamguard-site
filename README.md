@@ -1,6 +1,6 @@
-# ScamGuard — конкурсная версия
+# ScamGuard - конкурсная версия
 
-Основной адрес ScamGuard: **https://scamguard-site.pages.dev/**. Используй и отправляй людям только эту ссылку. GitHub Pages по адресу `https://brayni344.github.io/scamguard-site/` автоматически перенаправляет сюда. Статические файлы для Cloudflare Pages лежат в `public/`, серверная функция Safe Browsing — в `functions/api/check-url.js`, секрет с ключом хранится только в настройках Cloudflare.
+Основной адрес ScamGuard: **https://scamguard-site.pages.dev/**. Используй и отправляй людям только эту ссылку. GitHub Pages по адресу `https://brayni344.github.io/scamguard-site/` автоматически перенаправляет сюда. Статические файлы для Cloudflare Pages лежат в `public/`, серверная функция Safe Browsing - в `functions/api/check-url.js`, секрет с ключом хранится только в настройках Cloudflare.
 
 ## 1. Подготовить репозиторий GitHub
 

@@ -124,6 +124,7 @@ fun ScamGuardRoot(activity: ComponentActivity, refreshKey: Int, incomingIntent: 
     var scanDownloads by remember { mutableStateOf(context.getSharedPreferences("settings", 0).getBoolean("scan_downloads", true)) }
     var autoBlock by remember { mutableStateOf(context.getSharedPreferences("settings", 0).getBoolean("auto_block", false)) }
     var notificationPermission by remember { mutableStateOf(Build.VERSION.SDK_INT < 33 || activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED) }
+    var contactPermission by remember { mutableStateOf(activity.checkSelfPermission(Manifest.permission.READ_CONTACTS) == android.content.pm.PackageManager.PERMISSION_GRANTED) }
     var sampleText by remember { mutableStateOf("") }
     var sampleResult by remember { mutableStateOf<RiskAssessment?>(null) }
     var fileAssessment by remember { mutableStateOf<FileAssessment?>(null) }
@@ -137,6 +138,7 @@ fun ScamGuardRoot(activity: ComponentActivity, refreshKey: Int, incomingIntent: 
         scanDownloads = context.getSharedPreferences("settings", 0).getBoolean("scan_downloads", true)
         autoBlock = context.getSharedPreferences("settings", 0).getBoolean("auto_block", false)
         notificationPermission = Build.VERSION.SDK_INT < 33 || activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        contactPermission = activity.checkSelfPermission(Manifest.permission.READ_CONTACTS) == android.content.pm.PackageManager.PERMISSION_GRANTED
         events.clear(); events.addAll(LocalVault.events(context))
     }
 
@@ -159,6 +161,9 @@ fun ScamGuardRoot(activity: ComponentActivity, refreshKey: Int, incomingIntent: 
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         notificationPermission = granted
+    }
+    val contactsPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        contactPermission = granted
     }
     val roleLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { refresh() }
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(::scanFile) }
@@ -252,6 +257,7 @@ fun ScamGuardRoot(activity: ComponentActivity, refreshKey: Int, incomingIntent: 
                         scanMessages = scanMessages,
                         scanNotificationLinks = scanNotificationLinks,
                         scanDownloads = scanDownloads,
+                        contactPermission = contactPermission,
                         callRole = callRole,
                         autoBlock = autoBlock,
                         notificationPermission = notificationPermission,
@@ -266,6 +272,7 @@ fun ScamGuardRoot(activity: ComponentActivity, refreshKey: Int, incomingIntent: 
                         onToggleDownloads = { enabled ->
                             context.getSharedPreferences("settings", 0).edit().putBoolean("scan_downloads", enabled).apply(); refresh()
                         },
+                        onRequestContacts = { contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS) },
                         onCallRole = {
                             if (Build.VERSION.SDK_INT >= 29) {
                                 val manager = context.getSystemService(RoleManager::class.java)
@@ -422,10 +429,11 @@ private fun EventsScreen(events: List<ScanEvent>, onMarkSpam: (String) -> Unit) 
 @Composable
 private fun ProtectionScreen(
     notificationAccess: Boolean, scanMessages: Boolean, scanNotificationLinks: Boolean, callRole: Boolean, autoBlock: Boolean,
-    scanDownloads: Boolean,
+    scanDownloads: Boolean, contactPermission: Boolean,
     notificationPermission: Boolean,
     onToggleMessages: (Boolean) -> Unit, onToggleNotificationLinks: (Boolean) -> Unit,
     onToggleDownloads: (Boolean) -> Unit,
+    onRequestContacts: () -> Unit,
     onCallRole: () -> Unit, onToggleAutoBlock: (Boolean) -> Unit,
     onNotificationPermission: () -> Unit, onPrivacy: () -> Unit
 ) {
@@ -436,12 +444,12 @@ private fun ProtectionScreen(
 
         FeatureCard(Icons.Outlined.NotificationsActive, "Сообщения из уведомлений", "ScamGuard проверяет уведомления категории «сообщения». Текст и история остаются в зашифрованном локальном хранилище.", notificationAccess && scanMessages) {
             ToggleRow("Проверять сообщения", scanMessages, onToggleMessages)
-            if (!notificationAccess) Text("При включении Android попросит отдельно разрешить доступ к уведомлениям.", color = TextSoft, fontSize = 11.sp)
+            if (!notificationAccess) Text("Android может блокировать это разрешение для APK, установленной вручную. Если появилось «Настройки с ограниченным доступом», откройте Android: Приложения → ScamGuard → ⋮ → Разрешить ограниченные настройки, затем вернитесь и включите доступ. Это разрешение позволяет ScamGuard читать уведомления на устройстве.", color = TextSoft, fontSize = 11.sp, lineHeight = 16.sp)
         }
 
         FeatureCard(Icons.Outlined.Security, "Ссылки в уведомлениях", "По желанию проверяет адреса в уведомлениях приложений и показывает предупреждение. Функция получает текст уведомлений, но сохраняет только подозрительные ссылки. Если отдельно включена проверка сообщений, их история сохраняется в шифрованном виде. Обработка выполняется на телефоне.", notificationAccess && scanNotificationLinks) {
             ToggleRow("Искать подозрительные ссылки", scanNotificationLinks, onToggleNotificationLinks)
-            if (!notificationAccess) Text("При включении Android попросит отдельно разрешить доступ к уведомлениям.", color = TextSoft, fontSize = 11.sp)
+            if (!notificationAccess) Text("Сначала разрешите ограниченные настройки в карточке приложения Android, если система блокирует доступ.", color = TextSoft, fontSize = 11.sp)
         }
 
         FeatureCard(Icons.Outlined.InsertDriveFile, "Автопроверка загрузок", "Проверяет APK и другие исполняемые файлы, о завершении которых сообщает системный загрузчик Android. Не все браузеры используют его; проверка не блокирует установку и не заменяет антивирус.", scanDownloads) {
@@ -488,6 +496,11 @@ private fun ProtectionScreen(
             }
         }
 
+        FeatureCard(Icons.Outlined.PhoneInTalk, "Имена из контактов", "По желанию сверяет номер звонящего с телефонной книгой на этом устройстве. Имена и список контактов не отправляются в сеть. Разрешение можно отозвать в настройках Android.", contactPermission) {
+            if (!contactPermission) ActionButton("Разрешить сверку с контактами", onRequestContacts)
+            else Text("Сверка выполняется на телефоне при обработке звонка.", color = Teal, fontSize = 11.sp)
+        }
+
         FeatureCard(Icons.Outlined.NotificationsActive, "Предупреждения ScamGuard", "Нужны, чтобы показать найденную подозрительную ссылку или предупреждение о звонке.", notificationPermission) {
             if (!notificationPermission) ActionButton("Разрешить уведомления", onNotificationPermission)
             else Text("Разрешение включено", color = Teal, fontSize = 13.sp)
@@ -516,7 +529,8 @@ private fun PrivacyScreen(onBack: () -> Unit, onClear: () -> Unit) {
     Page {
         ScreenTitle("Локальная приватность", "ScamGuard не отправляет сообщения и номера на сервер.")
         FeatureCard(Icons.Outlined.Lock, "Шифрование на устройстве", "История событий хранится в приложении и шифруется ключом Android Keystore. Резервное копирование приложения отключено.", true) { }
-        FeatureCard(Icons.Outlined.Security, "Нет сетевого доступа", "В сборке не объявлено разрешение INTERNET. Анализ текста и номеров выполняется на телефоне.", true) { }
+        FeatureCard(Icons.Outlined.Security, "Нет сетевого доступа", "В сборке не объявлено разрешение INTERNET. Анализ текста, контактов и номеров выполняется на телефоне.", true) { }
+        FeatureCard(Icons.Outlined.PhoneInTalk, "Доступ к контактам по желанию", "Без разрешения контактов имя звонящего не показывается. При разрешении ScamGuard ищет только совпадающий номер на устройстве.", true) { }
         FeatureCard(Icons.Outlined.DeleteOutline, "Очистить локальную историю", "Удалит сохранённые уведомления, номера и результаты ручной проверки.", false) {
             Button(onClick = onClear, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF45232B), contentColor = Red), shape = RoundedCornerShape(12.dp)) {
                 Icon(Icons.Outlined.DeleteOutline, null); Spacer(Modifier.width(8.dp)); Text("Удалить историю")
@@ -566,7 +580,7 @@ private fun EventCard(event: ScanEvent, onMarkSpam: () -> Unit) {
                     Text(event.title, color = TextMain, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                     Text("${event.source} · ${DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(event.createdAt))}", color = TextSoft, fontSize = 10.sp)
                 }
-                Text(when (event.level) { "high" -> "РИСК"; "medium" -> "ВНИМАНИЕ"; else -> "НЕИЗВЕСТНО" }, color = accent, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                Text(when (event.level) { "high" -> "РИСК"; "medium" -> "ВНИМАНИЕ"; "contact" -> "КОНТАКТ"; else -> "НЕИЗВЕСТНО" }, color = accent, fontSize = 9.sp, fontWeight = FontWeight.Bold)
             }
             if (event.content.isNotBlank()) Text(event.content, color = TextSoft, fontSize = 12.sp, lineHeight = 17.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
             if (event.kind == "call" && event.verdict != "spam") {

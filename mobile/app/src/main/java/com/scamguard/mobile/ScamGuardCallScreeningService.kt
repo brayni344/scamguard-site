@@ -4,6 +4,10 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.os.Build
+import android.Manifest
+import android.content.pm.PackageManager
+import android.provider.ContactsContract
+import android.net.Uri
 import android.telecom.Call
 import android.telecom.CallScreeningService
 
@@ -29,16 +33,29 @@ class ScamGuardCallScreeningService : CallScreeningService() {
         }
 
         Thread {
+            val contactName = findContactName(number)
             val title = when {
                 block -> "Звонок от номера из вашего списка спама"
                 knownSpam -> "Вы отмечали этот номер как спам"
+                contactName != null -> contactName
                 else -> "Неизвестный номер"
             }
             LocalVault.add(this, ScanEvent(kind = "call", source = if (incoming) "Входящий звонок" else "Исходящий звонок",
                 title = title, content = number, identifier = number,
-                level = if (knownSpam) "high" else "unknown", verdict = if (knownSpam) "spam" else "unknown"))
+                level = if (knownSpam) "high" else if (contactName != null) "contact" else "unknown",
+                verdict = if (knownSpam) "spam" else if (contactName != null) "contact" else "unknown"))
             if (incoming) showCallerNotice(number, title)
         }.start()
+    }
+
+    private fun findContactName(number: String): String? {
+        if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) return null
+        val lookup = Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(number))
+        return runCatching {
+            contentResolver.query(lookup, arrayOf(ContactsContract.PhoneLookup.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0)?.takeIf(String::isNotBlank) else null
+            }
+        }.getOrNull()
     }
 
     private fun showCallerNotice(number: String, title: String) {

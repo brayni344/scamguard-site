@@ -117,7 +117,7 @@ function assessUrl(raw) {
   const title = level === "danger" ? (invalidHost ? "Домен некорректен — не открывайте ссылку" : "Обнаружены опасные признаки") : level === "warn" ? "Ссылка выглядит подозрительно" : "Безопасность не подтверждена";
   if (level === "unknown") reasons.push("Локальная проверка не обнаружила очевидных подозрительных признаков.");
   else reasons.push("Это предварительный анализ признаков; без актуальной базы угроз нельзя подтвердить, что сайт вредоносный или безопасный.");
-  return { level, title, reasons, meta: `Домен: ${host}` };
+  return { level, title, reasons, meta: `Домен: ${host}`, onlineEligible: !invalidHost };
 }
 
 $("#link-form").addEventListener("submit", async (event) => {
@@ -125,7 +125,7 @@ $("#link-form").addEventListener("submit", async (event) => {
   const result = assessUrl($("#url-input").value);
   const output = $("#link-result");
   if (result.error) return renderResult(output, "warn", "Нужна ссылка", result.error);
-  if (result.level === "danger" || !$("#online-check").checked) {
+  if (!result.onlineEligible) {
     return renderResult(output, result.level, result.title, result.reasons, result.meta);
   }
 
@@ -164,7 +164,10 @@ $("#link-form").addEventListener("submit", async (event) => {
       renderResult(output, "danger", "Найдена в базе угроз", details, result.meta);
     } else if (report.status === "no_match") {
       const details = [...result.reasons, "Google Safe Browsing выполнил проверку и не нашёл адрес в списках известных угроз. Это положительный результат. База может ещё не знать о новых угрозах."];
-      renderResult(output, "safe", "В базе известных угроз совпадений нет", details, result.meta);
+      const localRisk = result.level === "warn" || result.level === "danger";
+      renderResult(output, localRisk ? result.level : "safe",
+        localRisk ? "В базе угроз совпадений нет, но остались локальные признаки" : "Совпадений с известными угрозами нет",
+        details, result.meta);
     } else {
       const explanations = {
         api_not_configured: "Google Safe Browsing пока не настроен. Добавьте GOOGLE_SAFE_BROWSING_API_KEY как Secret в Cloudflare Pages и перезапустите публикацию.",
@@ -181,10 +184,12 @@ $("#link-form").addEventListener("submit", async (event) => {
         request_too_large: "Запрос слишком большой. Уменьшите адрес и попробуйте снова."
       };
       const explanation = explanations[report.error] || "Не удалось получить ответ от базы угроз. Результат неизвестен — повторите позже и не считайте ссылку безопасной.";
-      renderResult(output, result.level === "warn" ? "warn" : "unknown", "Безопасность не подтверждена", [...result.reasons, explanation], result.meta);
+      const kind = result.level === "danger" || result.level === "warn" ? result.level : "unknown";
+      renderResult(output, kind, "Безопасность не подтверждена", [...result.reasons, explanation], result.meta);
     }
   } catch {
-    renderResult(output, result.level === "warn" ? "warn" : "unknown", "Онлайн-проверка недоступна", [...result.reasons, "Список угроз не ответил. Ссылка не считается проверенной или безопасной."], result.meta);
+    const kind = result.level === "danger" || result.level === "warn" ? result.level : "unknown";
+    renderResult(output, kind, "Онлайн-проверка недоступна", [...result.reasons, "Список угроз не ответил. Ссылка не считается проверенной или безопасной."], result.meta);
   } finally {
     button.disabled = false;
     button.innerHTML = 'Проверить ссылку <span>→</span>';
@@ -193,14 +198,12 @@ $("#link-form").addEventListener("submit", async (event) => {
 
 $("#demo-link").addEventListener("click", () => {
   $("#url-input").value = "https://virus.com/po-seti/backrooms_escape_together";
-  $("#online-check").checked = false;
   $("#link-result").hidden = true;
   $("#url-input").focus();
 });
 
 $("#google-test-link").addEventListener("click", () => {
   $("#url-input").value = "https://testsafebrowsing.appspot.com/s/phishing.html";
-  $("#online-check").checked = false;
   $("#link-result").hidden = true;
   $("#url-input").focus();
 });
@@ -342,9 +345,9 @@ function renderFileReport(local, digest) {
       "Это проверка формата и сигнатур, а не полноценное обнаружение всех вирусов."
     ], meta, action);
   }
-  return renderResult(output, "unknown", "Локальная проверка завершена", [
-    "Формат: " + local.format + ". Тестовая сигнатура EICAR не найдена.",
-    "Это не полноценный антивирусный анализ: неизвестные вредоносные файлы могут остаться незамеченными.",
+  return renderResult(output, "safe", "Явных признаков вируса не найдено", [
+    "В локальной проверке формат и расширение файла согласуются; тестовая сигнатура EICAR не обнаружена.",
+    "Это предварительная проверка, а не полный антивирусный анализ. Неизвестные угрозы могут остаться незамеченными.",
     "Для дополнительной проверки можно открыть публичный отчёт VirusTotal по SHA-256. Передаётся только хеш, не сам файл."
   ], meta, action);
 }

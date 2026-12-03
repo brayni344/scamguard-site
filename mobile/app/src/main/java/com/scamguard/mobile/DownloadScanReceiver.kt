@@ -43,8 +43,21 @@ class DownloadScanReceiver : BroadcastReceiver() {
         val extension = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
         if (extension !in setOf("apk", "xapk", "apks", "aab", "exe", "msi", "jar", "dex", "bat", "cmd", "scr", "ps1", "vbs")) return
 
-        val result = LocalFileAnalyzer.inspect(context, uri)
-        val details = result.reasons.joinToString(" ").take(900)
+        var result = LocalFileAnalyzer.inspect(context, uri)
+        val settings = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+        if (settings.getBoolean("virustotal_enabled", false) && result.sha256 != null) {
+            val vt = VirusTotalClient.lookup(result.sha256)
+            if (vt.status == "found" && vt.detections > 0) LocalThreatDatabase.rememberPositive(context, result.sha256, vt)
+            result = if (vt.status == "found" && vt.detections > 0) result.copy(virusTotal = vt, level = "high", title = "VirusTotal обнаружил совпадения") else result.copy(virusTotal = vt)
+        }
+        val details = buildString {
+            append(result.reasons.joinToString(" "))
+            result.virusTotal?.let { append(" Онлайн-база VirusTotal: ").append(
+                if (it.status == "found" && it.detections > 0) "${it.detections} срабатываний."
+                else if (it.status == "found") "совпадений не найдено, но безопасность не подтверждена."
+                else it.message
+            ) }
+        }.take(900)
         LocalVault.add(context, ScanEvent(
             kind = "download",
             source = name,

@@ -122,6 +122,7 @@ fun ScamGuardRoot(activity: ComponentActivity, refreshKey: Int, incomingIntent: 
     var scanMessages by remember { mutableStateOf(context.getSharedPreferences("settings", 0).getBoolean("scan_messages", false)) }
     var scanNotificationLinks by remember { mutableStateOf(context.getSharedPreferences("settings", 0).getBoolean("scan_notification_links", false)) }
     var scanDownloads by remember { mutableStateOf(context.getSharedPreferences("settings", 0).getBoolean("scan_downloads", true)) }
+    var virusTotalEnabled by remember { mutableStateOf(context.getSharedPreferences("settings", 0).getBoolean("virustotal_enabled", false)) }
     var autoBlock by remember { mutableStateOf(context.getSharedPreferences("settings", 0).getBoolean("auto_block", false)) }
     var notificationPermission by remember { mutableStateOf(Build.VERSION.SDK_INT < 33 || activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED) }
     var contactPermission by remember { mutableStateOf(activity.checkSelfPermission(Manifest.permission.READ_CONTACTS) == android.content.pm.PackageManager.PERMISSION_GRANTED) }
@@ -129,6 +130,9 @@ fun ScamGuardRoot(activity: ComponentActivity, refreshKey: Int, incomingIntent: 
     var sampleResult by remember { mutableStateOf<RiskAssessment?>(null) }
     var fileAssessment by remember { mutableStateOf<FileAssessment?>(null) }
     var scanningFile by remember { mutableStateOf(false) }
+    var virusTotalBusy by remember { mutableStateOf(false) }
+    var pendingUpload by remember { mutableStateOf(false) }
+    var scannedUri by remember { mutableStateOf<Uri?>(null) }
 
     fun refresh() {
         notificationAccess = hasNotificationListenerAccess(context)
@@ -144,11 +148,20 @@ fun ScamGuardRoot(activity: ComponentActivity, refreshKey: Int, incomingIntent: 
 
     fun scanFile(uri: Uri) {
         scanningFile = true
+        scannedUri = uri
         fileAssessment = null
         coroutineScope.launch {
-            val result = withContext(Dispatchers.IO) { LocalFileAnalyzer.inspect(context, uri) }
+            var result = withContext(Dispatchers.IO) { LocalFileAnalyzer.inspect(context, uri) }
             fileAssessment = result
             scanningFile = false
+            if (virusTotalEnabled && result.sha256 != null) {
+                virusTotalBusy = true
+                val vt = withContext(Dispatchers.IO) { VirusTotalClient.lookup(result.sha256!!) }
+                if (vt.status == "found" && vt.detections > 0) LocalThreatDatabase.rememberPositive(context, result.sha256!!, vt)
+                result = if (vt.status == "found" && vt.detections > 0) result.copy(virusTotal = vt, level = "high", title = "VirusTotal обнаружил совпадения") else result.copy(virusTotal = vt)
+                fileAssessment = result
+                virusTotalBusy = false
+            }
             val details = buildString {
                 result.reasons.forEach { append("• ").append(it).append("\n") }
                 result.sha256?.let { append("SHA-256: ").append(it) }
@@ -224,7 +237,7 @@ fun ScamGuardRoot(activity: ComponentActivity, refreshKey: Int, incomingIntent: 
             Box(Modifier.fillMaxSize().padding(insets).background(Brush.verticalGradient(listOf(Color(0xFF091724), Ink)))) {
                 if (privacyOpen) {
                     PrivacyScreen(onBack = { privacyOpen = false }, onClear = {
-                        LocalVault.clear(context); events.clear(); privacyOpen = false
+                        LocalVault.clear(context); LocalThreatDatabase.clear(context); events.clear(); privacyOpen = false
                     })
                 } else when (screen) {
                     Destination.Home -> HomeScreen(
@@ -239,6 +252,8 @@ fun ScamGuardRoot(activity: ComponentActivity, refreshKey: Int, incomingIntent: 
                         sampleResult = sampleResult,
                         fileAssessment = fileAssessment,
                         scanningFile = scanningFile,
+                        virusTotalBusy = virusTotalBusy,
+                        onUploadToVirusTotal = { pendingUpload = true },
                         onPickFile = { filePicker.launch(arrayOf("*/*")) },
                         onMarkSpam = { id -> LocalVault.markSpam(context, id); refresh() },
                         onAnalyze = {
@@ -257,6 +272,7 @@ fun ScamGuardRoot(activity: ComponentActivity, refreshKey: Int, incomingIntent: 
                         scanMessages = scanMessages,
                         scanNotificationLinks = scanNotificationLinks,
                         scanDownloads = scanDownloads,
+                        virusTotalEnabled = virusTotalEnabled,
                         contactPermission = contactPermission,
                         callRole = callRole,
                         autoBlock = autoBlock,
@@ -271,6 +287,18 @@ fun ScamGuardRoot(activity: ComponentActivity, refreshKey: Int, incomingIntent: 
                         },
                         onToggleDownloads = { enabled ->
                             context.getSharedPreferences("settings", 0).edit().putBoolean("scan_downloads", enabled).apply(); refresh()
+                        },
+                        onToggleVirusTotal = { enabled ->
+                            context.getSharedPreferences("settings", 0).edit().putBoolean("virustotal_enabled", enabled).apply()
+                            virusTotalEnabled = enabled
+                            if (enabled && fileAssessment?.sha256 != null) coroutineScope.launch {
+                                virusTotalBusy = true
+                                val current = fileAssessment!!
+                                val vt = withContext(Dispatchers.IO) { VirusTotalClient.lookup(current.sha256!!) }
+                                if (vt.status == "found" && vt.detections > 0) LocalThreatDatabase.rememberPositive(context, current.sha256!!, vt)
+                                fileAssessment = if (vt.status == "found" && vt.detections > 0) current.copy(virusTotal = vt, level = "high", title = "VirusTotal обнаружил совпадения") else current.copy(virusTotal = vt)
+                                virusTotalBusy = false
+                            }
                         },
                         onRequestContacts = { contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS) },
                         onCallRole = {
@@ -288,6 +316,24 @@ fun ScamGuardRoot(activity: ComponentActivity, refreshKey: Int, incomingIntent: 
                 }
             }
         }
+        if (pendingUpload) AlertDialog(
+            onDismissRequest = { pendingUpload = false },
+            title = { Text("Отправить файл в VirusTotal?") },
+            text = { Text("Будет отправлено всё содержимое файла через сервер ScamGuard в VirusTotal (до 20 МБ). Переданные образцы могут стать доступными партнёрам VirusTotal. Не отправляйте личные, рабочие или конфиденциальные файлы.", color = TextSoft) },
+            confirmButton = { TextButton(onClick = {
+                pendingUpload = false
+                val uri = scannedUri
+                val assessment = fileAssessment
+                if (uri != null && assessment != null) coroutineScope.launch {
+                    virusTotalBusy = true
+                    val vt = withContext(Dispatchers.IO) { VirusTotalClient.uploadAndWait(context, uri, assessment.name, assessment.size) }
+                    if (assessment.sha256 != null && vt.status == "found" && vt.detections > 0) LocalThreatDatabase.rememberPositive(context, assessment.sha256, vt)
+                    fileAssessment = if (vt.status == "found" && vt.detections > 0) assessment.copy(virusTotal = vt, level = "high", title = "VirusTotal обнаружил совпадения") else assessment.copy(virusTotal = vt)
+                    virusTotalBusy = false
+                }
+            }) { Text("Согласен, отправить", color = Red) } },
+            dismissButton = { TextButton(onClick = { pendingUpload = false }) { Text("Отмена", color = TextSoft) } }
+        )
     }
 }
 
@@ -303,7 +349,8 @@ private fun HomeScreen(
     events: List<ScanEvent>, scanMessages: Boolean, callRole: Boolean, scanNotificationLinks: Boolean,
     onOpenEvents: () -> Unit, onOpenProtection: () -> Unit,
     sampleText: String, onSampleTextChange: (String) -> Unit,
-    sampleResult: RiskAssessment?, fileAssessment: FileAssessment?, scanningFile: Boolean, onPickFile: () -> Unit,
+    sampleResult: RiskAssessment?, fileAssessment: FileAssessment?, scanningFile: Boolean, virusTotalBusy: Boolean,
+    onUploadToVirusTotal: () -> Unit, onPickFile: () -> Unit,
     onMarkSpam: (String) -> Unit, onAnalyze: () -> Unit
 ) {
     val context = LocalContext.current
@@ -349,7 +396,7 @@ private fun HomeScreen(
                     Spacer(Modifier.width(8.dp))
                     Text("Данные остаются на телефоне", color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                 }
-                Text("История хранится в зашифрованном файле. Приложение не запрашивает доступ к интернету.", color = TextSoft, fontSize = 12.sp, lineHeight = 18.sp)
+                Text("История хранится в зашифрованном файле. Интернет используется только при включённой проверке VirusTotal: сначала отправляется SHA-256 файла, а сам файл - только после отдельного подтверждения.", color = TextSoft, fontSize = 12.sp, lineHeight = 18.sp)
                 Text("Подключить защиту", color = Teal, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable(onClick = onOpenProtection))
             }
         }
@@ -382,7 +429,7 @@ private fun HomeScreen(
                 }
                 Text("Можно также выбрать ScamGuard в меню «Поделиться» или «Открыть с помощью» у скачанного файла.", color = TextSoft, fontSize = 11.sp, lineHeight = 16.sp)
                 if (scanningFile) Text("Проверяю файл локально…", color = Teal, fontSize = 12.sp)
-                fileAssessment?.let { FileAssessmentCard(it) }
+                fileAssessment?.let { FileAssessmentCard(it, virusTotalBusy, onUploadToVirusTotal) }
             }
         }
 
@@ -429,10 +476,11 @@ private fun EventsScreen(events: List<ScanEvent>, onMarkSpam: (String) -> Unit) 
 @Composable
 private fun ProtectionScreen(
     notificationAccess: Boolean, scanMessages: Boolean, scanNotificationLinks: Boolean, callRole: Boolean, autoBlock: Boolean,
-    scanDownloads: Boolean, contactPermission: Boolean,
+    scanDownloads: Boolean, virusTotalEnabled: Boolean, contactPermission: Boolean,
     notificationPermission: Boolean,
     onToggleMessages: (Boolean) -> Unit, onToggleNotificationLinks: (Boolean) -> Unit,
     onToggleDownloads: (Boolean) -> Unit,
+    onToggleVirusTotal: (Boolean) -> Unit,
     onRequestContacts: () -> Unit,
     onCallRole: () -> Unit, onToggleAutoBlock: (Boolean) -> Unit,
     onNotificationPermission: () -> Unit, onPrivacy: () -> Unit
@@ -454,6 +502,10 @@ private fun ProtectionScreen(
 
         FeatureCard(Icons.Outlined.InsertDriveFile, "Автопроверка загрузок", "Проверяет APK и другие исполняемые файлы, о завершении которых сообщает системный загрузчик Android. Не все браузеры используют его; проверка не блокирует установку и не заменяет антивирус.", scanDownloads) {
             ToggleRow("Проверять APK после загрузки", scanDownloads, onToggleDownloads)
+        }
+
+        FeatureCard(Icons.Outlined.Security, "База VirusTotal", "Выключено по умолчанию. При включении отправляется только SHA-256, без самого файла. Если хеша нет в базе, можно отдельно согласиться на передачу файла до 20 МБ. VirusTotal может делиться образцами с партнёрами.", virusTotalEnabled) {
+            ToggleRow("Искать хеш в VirusTotal", virusTotalEnabled, onToggleVirusTotal)
         }
 
         FeatureCard(Icons.Outlined.WarningAmber, "Поиск приложений с рекламными окнами", "Показывает обычные приложения, которым Android разрешил отображаться поверх других окон. Это только список для проверки: разрешение само по себе не означает, что приложение показывает рекламу.", overlayResults?.isNotEmpty() == true) {
@@ -529,9 +581,9 @@ private fun PrivacyScreen(onBack: () -> Unit, onClear: () -> Unit) {
     Page {
         ScreenTitle("Локальная приватность", "ScamGuard не отправляет сообщения и номера на сервер.")
         FeatureCard(Icons.Outlined.Lock, "Шифрование на устройстве", "История событий хранится в приложении и шифруется ключом Android Keystore. Резервное копирование приложения отключено.", true) { }
-        FeatureCard(Icons.Outlined.Security, "Нет сетевого доступа", "В сборке не объявлено разрешение INTERNET. Анализ текста, контактов и номеров выполняется на телефоне.", true) { }
+        FeatureCard(Icons.Outlined.Security, "Сеть только для VirusTotal", "При выключенной функции запросов нет. При включении отправляется только хеш файла. Сам файл передаётся только после отдельного подтверждения; VirusTotal может делиться образцами с партнёрами.", true) { }
         FeatureCard(Icons.Outlined.PhoneInTalk, "Доступ к контактам по желанию", "Без разрешения контактов имя звонящего не показывается. При разрешении ScamGuard ищет только совпадающий номер на устройстве.", true) { }
-        FeatureCard(Icons.Outlined.DeleteOutline, "Очистить локальную историю", "Удалит сохранённые уведомления, номера и результаты ручной проверки.", false) {
+        FeatureCard(Icons.Outlined.DeleteOutline, "Очистить локальные данные", "Удалит сохранённые события и локальный кэш распознанных хешей VirusTotal.", false) {
             Button(onClick = onClear, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF45232B), contentColor = Red), shape = RoundedCornerShape(12.dp)) {
                 Icon(Icons.Outlined.DeleteOutline, null); Spacer(Modifier.width(8.dp)); Text("Удалить историю")
             }
@@ -627,12 +679,24 @@ private fun AssessmentLine(assessment: RiskAssessment) {
 }
 
 @Composable
-private fun FileAssessmentCard(assessment: FileAssessment) {
+private fun FileAssessmentCard(assessment: FileAssessment, virusTotalBusy: Boolean, onUploadToVirusTotal: () -> Unit) {
     val accent = when (assessment.level) { "high" -> Red; "medium", "unknown" -> Amber; else -> Teal }
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(accent.copy(alpha = .09f)).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(assessment.title, color = accent, fontWeight = FontWeight.Bold, fontSize = 13.sp)
         Text(assessment.name, color = TextMain, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
         assessment.reasons.forEach { Text("• $it", color = TextSoft, fontSize = 11.sp, lineHeight = 16.sp) }
+        assessment.virusTotal?.let { vt ->
+            val verdict = when {
+                vt.status == "found" && vt.detections > 0 -> "VirusTotal: ${vt.detections} срабатываний"
+                vt.status == "found" -> "VirusTotal: совпадений не найдено; это не гарантия безопасности."
+                else -> "VirusTotal: ${vt.message.ifBlank { "результат неизвестен" }}"
+            }
+            Text(verdict, color = if (vt.status == "found" && vt.detections > 0) Red else TextSoft, fontSize = 11.sp, lineHeight = 16.sp)
+        }
+        if (!virusTotalBusy && assessment.virusTotal?.status == "not_found") {
+            OutlinedButton(onClick = onUploadToVirusTotal, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp)) { Text("Отправить файл в VirusTotal…", color = TextMain) }
+        }
+        if (virusTotalBusy) Text("Проверка VirusTotal…", color = Teal, fontSize = 11.sp)
         Text("Это локальный анализ признаков, а не антивирусная проверка. Отсутствие найденных признаков не доказывает, что файл безопасен.", color = TextSoft, fontSize = 10.sp, lineHeight = 15.sp)
         assessment.sha256?.let { Text("SHA-256  $it", color = TextSoft, fontSize = 8.sp, lineHeight = 12.sp) }
     }

@@ -55,7 +55,10 @@ async function checkUrl(request, response) {
   endpoint.searchParams.append("urls", url.href);
   try {
     const result = await fetch(endpoint, { signal: AbortSignal.timeout(8000), headers: { Accept: "application/json" } });
-    if (!result.ok) return sendJson(response, 502, { status: "unavailable", error: "threat_service_error" });
+    if (!result.ok) {
+      const error = [400, 403].includes(result.status) ? "api_key_rejected" : result.status === 429 ? "quota_exceeded" : "threat_service_error";
+      return sendJson(response, 502, { status: "unavailable", error });
+    }
     const data = await result.json();
     const threat = Array.isArray(data.threats) ? data.threats[0] : undefined;
     if (threat) return sendJson(response, 200, { status: "threat", threatTypes: threat.threatTypes || [], checkedAt: new Date().toISOString() });

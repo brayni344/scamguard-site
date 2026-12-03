@@ -30,8 +30,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create v0.2.0 dist/ScamGuard.apk \
+          gh release create v0.3.0 dist/ScamGuard.apk \
             --repo "${{ github.repository }}" \
             --target "${{ github.sha }}" \
-            --title "ScamGuard Android 0.2.0 (тестовая сборка)" \
-            --notes "Тестовая APK для установки вручную. Это debug-сборка, не опубликованная в Google Play. Android Play Защита может показать предупреждение для APK, установленной вне Play. Не отключайте защиту ради установки."
+            --title "ScamGuard Android 0.3.0 (тестовая сборка)" \
+            --notes "Тестовая APK для ручной установки. Сканирование файлов локальное и эвристическое, не полноценная антивирусная база. Автопроверка охватывает только исполняемые загрузки, о которых сообщает Android DownloadManager; приложение не блокирует установку и не удаляет другие приложения. Не отключайте Google Play Защиту ради установки."

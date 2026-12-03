@@ -121,6 +121,7 @@ fun ScamGuardRoot(activity: ComponentActivity, refreshKey: Int, incomingIntent: 
     var callRole by remember { mutableStateOf(hasCallScreeningRole(context)) }
     var scanMessages by remember { mutableStateOf(context.getSharedPreferences("settings", 0).getBoolean("scan_messages", false)) }
     var scanNotificationLinks by remember { mutableStateOf(context.getSharedPreferences("settings", 0).getBoolean("scan_notification_links", false)) }
+    var scanDownloads by remember { mutableStateOf(context.getSharedPreferences("settings", 0).getBoolean("scan_downloads", true)) }
     var autoBlock by remember { mutableStateOf(context.getSharedPreferences("settings", 0).getBoolean("auto_block", false)) }
     var notificationPermission by remember { mutableStateOf(Build.VERSION.SDK_INT < 33 || activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED) }
     var sampleText by remember { mutableStateOf("") }
@@ -133,6 +134,7 @@ fun ScamGuardRoot(activity: ComponentActivity, refreshKey: Int, incomingIntent: 
         callRole = hasCallScreeningRole(context)
         scanMessages = context.getSharedPreferences("settings", 0).getBoolean("scan_messages", false)
         scanNotificationLinks = context.getSharedPreferences("settings", 0).getBoolean("scan_notification_links", false)
+        scanDownloads = context.getSharedPreferences("settings", 0).getBoolean("scan_downloads", true)
         autoBlock = context.getSharedPreferences("settings", 0).getBoolean("auto_block", false)
         notificationPermission = Build.VERSION.SDK_INT < 33 || activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED
         events.clear(); events.addAll(LocalVault.events(context))
@@ -249,6 +251,7 @@ fun ScamGuardRoot(activity: ComponentActivity, refreshKey: Int, incomingIntent: 
                         notificationAccess = notificationAccess,
                         scanMessages = scanMessages,
                         scanNotificationLinks = scanNotificationLinks,
+                        scanDownloads = scanDownloads,
                         callRole = callRole,
                         autoBlock = autoBlock,
                         notificationPermission = notificationPermission,
@@ -259,6 +262,9 @@ fun ScamGuardRoot(activity: ComponentActivity, refreshKey: Int, incomingIntent: 
                         onToggleNotificationLinks = { enabled ->
                             context.getSharedPreferences("settings", 0).edit().putBoolean("scan_notification_links", enabled).apply(); refresh()
                             if (enabled && !notificationAccess) openNotificationListenerSettings(context)
+                        },
+                        onToggleDownloads = { enabled ->
+                            context.getSharedPreferences("settings", 0).edit().putBoolean("scan_downloads", enabled).apply(); refresh()
                         },
                         onCallRole = {
                             if (Build.VERSION.SDK_INT >= 29) {
@@ -416,11 +422,15 @@ private fun EventsScreen(events: List<ScanEvent>, onMarkSpam: (String) -> Unit) 
 @Composable
 private fun ProtectionScreen(
     notificationAccess: Boolean, scanMessages: Boolean, scanNotificationLinks: Boolean, callRole: Boolean, autoBlock: Boolean,
+    scanDownloads: Boolean,
     notificationPermission: Boolean,
     onToggleMessages: (Boolean) -> Unit, onToggleNotificationLinks: (Boolean) -> Unit,
+    onToggleDownloads: (Boolean) -> Unit,
     onCallRole: () -> Unit, onToggleAutoBlock: (Boolean) -> Unit,
     onNotificationPermission: () -> Unit, onPrivacy: () -> Unit
 ) {
+    val context = LocalContext.current
+    var overlayResults by remember { mutableStateOf<List<OverlayApp>?>(null) }
     Page {
         ScreenTitle("Настройка защиты", "Разрешения можно отозвать в настройках Android.")
 
@@ -432,6 +442,39 @@ private fun ProtectionScreen(
         FeatureCard(Icons.Outlined.Security, "Ссылки в уведомлениях", "По желанию проверяет адреса в уведомлениях приложений и показывает предупреждение. Функция получает текст уведомлений, но сохраняет только подозрительные ссылки. Если отдельно включена проверка сообщений, их история сохраняется в шифрованном виде. Обработка выполняется на телефоне.", notificationAccess && scanNotificationLinks) {
             ToggleRow("Искать подозрительные ссылки", scanNotificationLinks, onToggleNotificationLinks)
             if (!notificationAccess) Text("При включении Android попросит отдельно разрешить доступ к уведомлениям.", color = TextSoft, fontSize = 11.sp)
+        }
+
+        FeatureCard(Icons.Outlined.InsertDriveFile, "Автопроверка загрузок", "Проверяет APK и другие исполняемые файлы, о завершении которых сообщает системный загрузчик Android. Не все браузеры используют его; проверка не блокирует установку и не заменяет антивирус.", scanDownloads) {
+            ToggleRow("Проверять APK после загрузки", scanDownloads, onToggleDownloads)
+        }
+
+        FeatureCard(Icons.Outlined.WarningAmber, "Поиск приложений с рекламными окнами", "Показывает обычные приложения, которым Android разрешил отображаться поверх других окон. Это только список для проверки: разрешение само по себе не означает, что приложение показывает рекламу.", overlayResults?.isNotEmpty() == true) {
+            ActionButton("Проверить разрешения приложений") { overlayResults = OverlayAppScanner.findAllowedOverlayApps(context) }
+            overlayResults?.let { apps ->
+                if (apps.isEmpty()) {
+                    Text("Среди найденных приложений с иконкой запуска разрешение на всплывающие окна не обнаружено.", color = TextSoft, fontSize = 11.sp)
+                } else {
+                    Text("Разрешение включено у ${apps.size} приложений:", color = TextSoft, fontSize = 11.sp)
+                    apps.take(10).forEach { app ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(app.label, color = TextMain, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(app.packageName, color = TextSoft, fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            OutlinedButton(onClick = {
+                                val permissionSettings = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${app.packageName}"))
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                runCatching { context.startActivity(permissionSettings) }.onFailure {
+                                    context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${app.packageName}"))
+                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                                }
+                            }) { Text("Проверить", fontSize = 10.sp, color = Teal) }
+                        }
+                    }
+                    if (apps.size > 10) Text("Показаны первые 10. Остальные приложения можно проверить в настройках Android.", color = TextSoft, fontSize = 10.sp)
+                }
+            }
         }
 
         FeatureCard(Icons.Outlined.Call, "Входящие звонки", "Android передаёт номер неизвестного звонящего. Приложение не слушает разговор и не видит аудио.", callRole) {
@@ -457,7 +500,8 @@ private fun ProtectionScreen(
                 Bullet("Звонки проверяются через системную роль Android; доступ к журналу звонков не запрашивается.")
                 Bullet("Новые номера сами по себе не считаются мошенническими. Автоблокировка действует только для номеров, которые вы отметили как спам.")
                 Bullet("Проверка выполняется локальными правилами. Это подсказка, а не доказательство мошенничества.")
-                Bullet("Файл проверяется после выбора или отправки в ScamGuard. Android не разрешает приложению незаметно читать все загрузки без широкого доступа к файлам.")
+                Bullet("APK из загрузок проверяется автоматически только если системный загрузчик Android передал ScamGuard событие и доступ к файлу. Для браузеров, которые хранят загрузки отдельно, используйте выбор или отправку файла.")
+                Bullet("Найденные приложения с разрешением всплывающих окон не обязательно вредоносны. ScamGuard не закрывает рекламу автоматически и не удаляет приложения.")
             }
         }
 

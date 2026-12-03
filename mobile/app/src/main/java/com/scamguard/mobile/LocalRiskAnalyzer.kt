@@ -28,7 +28,7 @@ object LocalRiskAnalyzer {
             if (coercion.containsMatchIn(text)) add("Вас подталкивают перейти по ссылке или выполнить действие.")
             urls.forEach { url ->
                 val urlAssessment = inspectUrl(url)
-                if (urlAssessment.level == "medium" || urlAssessment.level == "high") reasons += urlAssessment.reasons
+                if (urlAssessment.level == "medium" || urlAssessment.level == "high") addAll(urlAssessment.reasons)
             }
         }.distinct()
         val severe = reasons.any { it.contains("код") || it.contains("пароль") || it.contains("карту") || it.contains("перевести деньги") || it.contains("подозрительный формат") }

@@ -1,0 +1,613 @@
+package com.scamguard.mobile
+
+import android.Manifest
+import android.app.role.RoleManager
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Call
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.InsertDriveFile
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.MarkEmailUnread
+import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material.icons.outlined.PhoneInTalk
+import androidx.compose.material.icons.outlined.PrivacyTip
+import androidx.compose.material.icons.outlined.Security
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.Sms
+import androidx.compose.material.icons.outlined.WarningAmber
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Divider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import java.text.DateFormat
+import java.util.Date
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private val Ink = Color(0xFF07111D)
+private val Panel = Color(0xFF0E1D2A)
+private val PanelRaised = Color(0xFF142634)
+private val Border = Color(0xFF233A49)
+private val Teal = Color(0xFF7DE1C0)
+private val TealDark = Color(0xFF16443A)
+private val TextMain = Color(0xFFE6F0F3)
+private val TextSoft = Color(0xFF9CB1BD)
+private val Amber = Color(0xFFF0C66B)
+private val Red = Color(0xFFFF8992)
+
+private enum class Destination(val title: String) { Home("Обзор"), Events("События"), Protection("Защита") }
+
+@Suppress("DEPRECATION")
+private fun Intent.sharedStreamUri(): Uri? = if (Build.VERSION.SDK_INT >= 33) {
+    getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+} else {
+    getParcelableExtra(Intent.EXTRA_STREAM) as? Uri
+}
+
+@Composable
+fun ScamGuardRoot(activity: ComponentActivity, refreshKey: Int, incomingIntent: Intent?) {
+    val context = LocalContext.current
+    val events = remember { mutableStateListOf<ScanEvent>() }
+    val coroutineScope = rememberCoroutineScope()
+    var screen by remember { mutableStateOf(Destination.Home) }
+    var privacyOpen by remember { mutableStateOf(false) }
+    var notificationAccess by remember { mutableStateOf(hasNotificationListenerAccess(context)) }
+    var callRole by remember { mutableStateOf(hasCallScreeningRole(context)) }
+    var scanMessages by remember { mutableStateOf(context.getSharedPreferences("settings", 0).getBoolean("scan_messages", false)) }
+    var scanNotificationLinks by remember { mutableStateOf(context.getSharedPreferences("settings", 0).getBoolean("scan_notification_links", false)) }
+    var autoBlock by remember { mutableStateOf(context.getSharedPreferences("settings", 0).getBoolean("auto_block", false)) }
+    var notificationPermission by remember { mutableStateOf(Build.VERSION.SDK_INT < 33 || activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED) }
+    var sampleText by remember { mutableStateOf("") }
+    var sampleResult by remember { mutableStateOf<RiskAssessment?>(null) }
+    var fileAssessment by remember { mutableStateOf<FileAssessment?>(null) }
+    var scanningFile by remember { mutableStateOf(false) }
+
+    fun refresh() {
+        notificationAccess = hasNotificationListenerAccess(context)
+        callRole = hasCallScreeningRole(context)
+        scanMessages = context.getSharedPreferences("settings", 0).getBoolean("scan_messages", false)
+        scanNotificationLinks = context.getSharedPreferences("settings", 0).getBoolean("scan_notification_links", false)
+        autoBlock = context.getSharedPreferences("settings", 0).getBoolean("auto_block", false)
+        notificationPermission = Build.VERSION.SDK_INT < 33 || activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        events.clear(); events.addAll(LocalVault.events(context))
+    }
+
+    fun scanFile(uri: Uri) {
+        scanningFile = true
+        fileAssessment = null
+        coroutineScope.launch {
+            val result = withContext(Dispatchers.IO) { LocalFileAnalyzer.inspect(context, uri) }
+            fileAssessment = result
+            scanningFile = false
+            val details = buildString {
+                result.reasons.forEach { append("• ").append(it).append("\n") }
+                result.sha256?.let { append("SHA-256: ").append(it) }
+            }.trim().take(1500)
+            LocalVault.add(context, ScanEvent(kind = "file", source = result.name, title = result.title,
+                content = details, level = result.level))
+            refresh()
+        }
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        notificationPermission = granted
+    }
+    val roleLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { refresh() }
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(::scanFile) }
+
+    LaunchedEffect(refreshKey) { refresh() }
+    LaunchedEffect(incomingIntent) {
+        val received = incomingIntent ?: return@LaunchedEffect
+        val sharedUri = when (received.action) {
+            Intent.ACTION_VIEW -> received.data
+            Intent.ACTION_SEND -> received.sharedStreamUri()
+            else -> null
+        }
+        if (sharedUri != null) {
+            screen = Destination.Home
+            scanFile(sharedUri)
+        } else if (received.action == Intent.ACTION_SEND) {
+            val sharedText = received.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString().orEmpty()
+            if (sharedText.isNotBlank()) {
+                screen = Destination.Home
+                sampleText = sharedText
+                sampleResult = LocalRiskAnalyzer.inspect(sharedText)
+                val result = sampleResult!!
+                LocalVault.add(context, ScanEvent(kind = "link", source = "Ссылка из другого приложения", title = result.title,
+                    content = sharedText.take(1500), level = result.level))
+                refresh()
+            }
+        }
+    }
+    androidx.activity.compose.BackHandler(enabled = privacyOpen || screen != Destination.Home) {
+        if (privacyOpen) privacyOpen = false else screen = Destination.Home
+    }
+
+    MaterialTheme {
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            containerColor = Ink,
+            contentWindowInsets = WindowInsets.statusBars,
+            bottomBar = {
+                NavigationBar(containerColor = Panel, windowInsets = WindowInsets.navigationBars) {
+                    Destination.entries.forEach { destination ->
+                        val icon = when (destination) {
+                            Destination.Home -> Icons.Outlined.Shield
+                            Destination.Events -> Icons.Outlined.History
+                            Destination.Protection -> Icons.Outlined.Security
+                        }
+                        NavigationBarItem(
+                            selected = screen == destination,
+                            onClick = { privacyOpen = false; screen = destination },
+                            icon = { Icon(icon, contentDescription = null) },
+                            label = { Text(destination.title, fontSize = 11.sp) },
+                            colors = NavigationBarItemDefaults.colors(selectedIconColor = Teal, selectedTextColor = Teal,
+                                indicatorColor = TealDark, unselectedIconColor = TextSoft, unselectedTextColor = TextSoft)
+                        )
+                    }
+                }
+            }
+        ) { insets ->
+            Box(Modifier.fillMaxSize().padding(insets).background(Brush.verticalGradient(listOf(Color(0xFF091724), Ink)))) {
+                if (privacyOpen) {
+                    PrivacyScreen(onBack = { privacyOpen = false }, onClear = {
+                        LocalVault.clear(context); events.clear(); privacyOpen = false
+                    })
+                } else when (screen) {
+                    Destination.Home -> HomeScreen(
+                        events = events,
+                        scanMessages = scanMessages && notificationAccess,
+                        callRole = callRole,
+                        scanNotificationLinks = scanNotificationLinks && notificationAccess,
+                        onOpenEvents = { screen = Destination.Events },
+                        onOpenProtection = { screen = Destination.Protection },
+                        sampleText = sampleText,
+                        onSampleTextChange = { sampleText = it; sampleResult = null },
+                        sampleResult = sampleResult,
+                        fileAssessment = fileAssessment,
+                        scanningFile = scanningFile,
+                        onPickFile = { filePicker.launch(arrayOf("*/*")) },
+                        onMarkSpam = { id -> LocalVault.markSpam(context, id); refresh() },
+                        onAnalyze = {
+                            if (sampleText.isNotBlank()) {
+                                val assessment = LocalRiskAnalyzer.inspect(sampleText)
+                                sampleResult = assessment
+                                LocalVault.add(context, ScanEvent(kind = "message", source = "Ручная проверка", title = assessment.title,
+                                    content = sampleText.take(1500), level = assessment.level))
+                                refresh()
+                            }
+                        }
+                    )
+                    Destination.Events -> EventsScreen(events, onMarkSpam = { id -> LocalVault.markSpam(context, id); refresh() })
+                    Destination.Protection -> ProtectionScreen(
+                        notificationAccess = notificationAccess,
+                        scanMessages = scanMessages,
+                        scanNotificationLinks = scanNotificationLinks,
+                        callRole = callRole,
+                        autoBlock = autoBlock,
+                        notificationPermission = notificationPermission,
+                        onToggleMessages = { enabled ->
+                            context.getSharedPreferences("settings", 0).edit().putBoolean("scan_messages", enabled).apply(); refresh()
+                            if (enabled && !notificationAccess) openNotificationListenerSettings(context)
+                        },
+                        onToggleNotificationLinks = { enabled ->
+                            context.getSharedPreferences("settings", 0).edit().putBoolean("scan_notification_links", enabled).apply(); refresh()
+                            if (enabled && !notificationAccess) openNotificationListenerSettings(context)
+                        },
+                        onCallRole = {
+                            if (Build.VERSION.SDK_INT >= 29) {
+                                val manager = context.getSystemService(RoleManager::class.java)
+                                roleLauncher.launch(manager.createRequestRoleIntent(RoleManager.ROLE_CALL_SCREENING))
+                            }
+                        },
+                        onToggleAutoBlock = { enabled -> context.getSharedPreferences("settings", 0).edit().putBoolean("auto_block", enabled).apply(); refresh() },
+                        onNotificationPermission = {
+                            if (Build.VERSION.SDK_INT >= 33) notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        },
+                        onPrivacy = { privacyOpen = true }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Page(modifier: Modifier = Modifier, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    LazyColumn(modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        item { Column(content = content) }
+    }
+}
+
+@Composable
+private fun HomeScreen(
+    events: List<ScanEvent>, scanMessages: Boolean, callRole: Boolean, scanNotificationLinks: Boolean,
+    onOpenEvents: () -> Unit, onOpenProtection: () -> Unit,
+    sampleText: String, onSampleTextChange: (String) -> Unit,
+    sampleResult: RiskAssessment?, fileAssessment: FileAssessment?, scanningFile: Boolean, onPickFile: () -> Unit,
+    onMarkSpam: (String) -> Unit, onAnalyze: () -> Unit
+) {
+    val context = LocalContext.current
+    var urlToConfirm by remember { mutableStateOf<String?>(null) }
+    Page {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(42.dp).clip(RoundedCornerShape(14.dp)).background(TealDark), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Outlined.Shield, null, tint = Teal, modifier = Modifier.size(25.dp))
+                }
+                Spacer(Modifier.width(10.dp))
+                Column {
+                    Text("ScamGuard", color = TextMain, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
+                    Text("ЗАЩИТА НА УСТРОЙСТВЕ", color = Teal, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.1.sp)
+                }
+            }
+            StatusChip(if (scanMessages || scanNotificationLinks || callRole) "ЗАЩИТА АКТИВНА" else "НАСТРОЙКА")
+        }
+
+        Card(shape = RoundedCornerShape(24.dp), colors = CardDefaults.cardColors(containerColor = Panel)) {
+            Row(Modifier.fillMaxWidth().background(Brush.horizontalGradient(listOf(Color(0xFF102B36), Panel))).padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Сначала проверь.", color = TextMain, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, lineHeight = 29.sp)
+                    Text("Потом решай.", color = Teal, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, lineHeight = 29.sp)
+                    Spacer(Modifier.height(10.dp))
+                    Text("Ссылки, уведомления и файлы анализируются на телефоне.", color = TextSoft, fontSize = 13.sp, lineHeight = 19.sp)
+                }
+                Box(Modifier.size(75.dp).clip(CircleShape).background(TealDark.copy(alpha = .68f)), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Outlined.Shield, null, tint = Teal, modifier = Modifier.size(48.dp))
+                }
+            }
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            MetricCard(Modifier.weight(1f), Icons.Outlined.MarkEmailUnread, "Ссылки", if (scanNotificationLinks) "В уведомлениях" else "По запросу", scanNotificationLinks)
+            MetricCard(Modifier.weight(1f), Icons.Outlined.PhoneInTalk, "Звонки", if (callRole) "Определение" else "Не настроены", callRole)
+        }
+
+        Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Panel)) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.Lock, null, tint = Teal, modifier = Modifier.size(19.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Данные остаются на телефоне", color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                }
+                Text("История хранится в зашифрованном файле. Приложение не запрашивает доступ к интернету.", color = TextSoft, fontSize = 12.sp, lineHeight = 18.sp)
+                Text("Подключить защиту", color = Teal, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable(onClick = onOpenProtection))
+            }
+        }
+
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text("Быстрая проверка", color = TextMain, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            Text("Локально", color = Teal, fontSize = 11.sp)
+        }
+        Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Panel)) {
+            Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
+                BasicTextField(value = sampleText, onValueChange = onSampleTextChange, modifier = Modifier.fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp)).background(Ink).border(1.dp, Border, RoundedCornerShape(12.dp)).padding(14.dp),
+                    textStyle = androidx.compose.ui.text.TextStyle(color = TextMain, fontSize = 14.sp), cursorBrush = SolidColor(Teal),
+                    decorationBox = { inner -> Box { if (sampleText.isEmpty()) Text("Вставьте текст сообщения или ссылку", color = TextSoft, fontSize = 13.sp); inner() } })
+                Button(onClick = onAnalyze, enabled = sampleText.isNotBlank(), colors = ButtonDefaults.buttonColors(containerColor = Teal, contentColor = Ink), shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth()) {
+                    Text("Проверить текст", fontWeight = FontWeight.Bold)
+                }
+                sampleResult?.let { result ->
+                    AssessmentLine(result)
+                    LocalRiskAnalyzer.extractLinks(sampleText).firstOrNull()?.let { foundUrl ->
+                        OutlinedButton(onClick = { urlToConfirm = foundUrl }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
+                            Text("Перейти к ссылке после проверки", color = TextMain, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+                OutlinedButton(onClick = onPickFile, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
+                    Icon(Icons.Outlined.InsertDriveFile, null, tint = Teal)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Проверить скачанный файл", color = TextMain, fontWeight = FontWeight.Bold)
+                }
+                Text("Можно также выбрать ScamGuard в меню «Поделиться» или «Открыть с помощью» у скачанного файла.", color = TextSoft, fontSize = 11.sp, lineHeight = 16.sp)
+                if (scanningFile) Text("Проверяю файл локально…", color = Teal, fontSize = 12.sp)
+                fileAssessment?.let { FileAssessmentCard(it) }
+            }
+        }
+
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text("Последние события", color = TextMain, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            Text("Все", color = Teal, fontSize = 13.sp, modifier = Modifier.clickable(onClick = onOpenEvents))
+        }
+        if (events.isEmpty()) EmptyState("Здесь появятся проверенные уведомления и звонки.")
+        else events.take(3).forEach { event -> EventCard(event, onMarkSpam = { onMarkSpam(event.id) }) }
+        Spacer(Modifier.height(8.dp))
+    }
+    urlToConfirm?.let { rawUrl ->
+        val url = if (rawUrl.startsWith("www.", true)) "https://$rawUrl" else rawUrl
+        AlertDialog(
+            onDismissRequest = { urlToConfirm = null },
+            title = { Text("Перед переходом проверьте адрес") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(url, color = TextMain)
+                    Text(sampleResult?.reasons?.joinToString("\n") ?: "Локальная проверка не подтвердила безопасность этого адреса.", color = TextSoft)
+                    Text("Сайт откроется только после вашего нажатия. ScamGuard не может гарантировать безопасность страницы.", color = TextSoft)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    urlToConfirm = null
+                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                }) { Text("Открыть в браузере", color = Teal) }
+            },
+            dismissButton = { TextButton(onClick = { urlToConfirm = null }) { Text("Отмена", color = TextSoft) } }
+        )
+    }
+}
+
+@Composable
+private fun EventsScreen(events: List<ScanEvent>, onMarkSpam: (String) -> Unit) {
+    Page {
+        ScreenTitle("История проверок", "События хранятся только на этом устройстве.")
+        if (events.isEmpty()) EmptyState("Пока нет событий. Включите проверку уведомлений или звонков в разделе «Защита».")
+        else events.forEach { event -> EventCard(event, onMarkSpam = { onMarkSpam(event.id) }) }
+    }
+}
+
+@Composable
+private fun ProtectionScreen(
+    notificationAccess: Boolean, scanMessages: Boolean, scanNotificationLinks: Boolean, callRole: Boolean, autoBlock: Boolean,
+    notificationPermission: Boolean,
+    onToggleMessages: (Boolean) -> Unit, onToggleNotificationLinks: (Boolean) -> Unit,
+    onCallRole: () -> Unit, onToggleAutoBlock: (Boolean) -> Unit,
+    onNotificationPermission: () -> Unit, onPrivacy: () -> Unit
+) {
+    Page {
+        ScreenTitle("Настройка защиты", "Разрешения можно отозвать в настройках Android.")
+
+        FeatureCard(Icons.Outlined.NotificationsActive, "Сообщения из уведомлений", "ScamGuard проверяет уведомления категории «сообщения». Текст и история остаются в зашифрованном локальном хранилище.", notificationAccess && scanMessages) {
+            ToggleRow("Проверять сообщения", scanMessages, onToggleMessages)
+            if (!notificationAccess) Text("При включении Android попросит отдельно разрешить доступ к уведомлениям.", color = TextSoft, fontSize = 11.sp)
+        }
+
+        FeatureCard(Icons.Outlined.Security, "Ссылки в уведомлениях", "По желанию проверяет адреса в уведомлениях приложений и показывает предупреждение. Функция получает текст уведомлений, но сохраняет только подозрительные ссылки. Если отдельно включена проверка сообщений, их история сохраняется в шифрованном виде. Обработка выполняется на телефоне.", notificationAccess && scanNotificationLinks) {
+            ToggleRow("Искать подозрительные ссылки", scanNotificationLinks, onToggleNotificationLinks)
+            if (!notificationAccess) Text("При включении Android попросит отдельно разрешить доступ к уведомлениям.", color = TextSoft, fontSize = 11.sp)
+        }
+
+        FeatureCard(Icons.Outlined.Call, "Входящие звонки", "Android передаёт номер неизвестного звонящего. Приложение не слушает разговор и не видит аудио.", callRole) {
+            if (!callRole) ActionButton("Включить определение звонков", onCallRole)
+            else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.CheckCircle, null, tint = Teal, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp)); Text("Роль включена", color = Teal, fontSize = 13.sp)
+                }
+                ToggleRow("Блокировать только номера, отмеченные мной как спам", autoBlock, onToggleAutoBlock)
+            }
+        }
+
+        FeatureCard(Icons.Outlined.NotificationsActive, "Предупреждения ScamGuard", "Нужны, чтобы показать найденную подозрительную ссылку или предупреждение о звонке.", notificationPermission) {
+            if (!notificationPermission) ActionButton("Разрешить уведомления", onNotificationPermission)
+            else Text("Разрешение включено", color = Teal, fontSize = 13.sp)
+        }
+
+        Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Panel)) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Важно о SMS и звонках", color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Bullet("Читаются только уведомления-сообщения, не вся история SMS.")
+                Bullet("Звонки проверяются через системную роль Android; доступ к журналу звонков не запрашивается.")
+                Bullet("Новые номера сами по себе не считаются мошенническими. Автоблокировка действует только для номеров, которые вы отметили как спам.")
+                Bullet("Проверка выполняется локальными правилами. Это подсказка, а не доказательство мошенничества.")
+                Bullet("Файл проверяется после выбора или отправки в ScamGuard. Android не разрешает приложению незаметно читать все загрузки без широкого доступа к файлам.")
+            }
+        }
+
+        OutlinedButton(onClick = onPrivacy, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(13.dp)) {
+            Icon(Icons.Outlined.PrivacyTip, null, tint = Teal); Spacer(Modifier.width(8.dp)); Text("Приватность и удаление данных", color = TextMain)
+        }
+    }
+}
+
+@Composable
+private fun PrivacyScreen(onBack: () -> Unit, onClear: () -> Unit) {
+    Page {
+        ScreenTitle("Локальная приватность", "ScamGuard не отправляет сообщения и номера на сервер.")
+        FeatureCard(Icons.Outlined.Lock, "Шифрование на устройстве", "История событий хранится в приложении и шифруется ключом Android Keystore. Резервное копирование приложения отключено.", true) { }
+        FeatureCard(Icons.Outlined.Security, "Нет сетевого доступа", "В сборке не объявлено разрешение INTERNET. Анализ текста и номеров выполняется на телефоне.", true) { }
+        FeatureCard(Icons.Outlined.DeleteOutline, "Очистить локальную историю", "Удалит сохранённые уведомления, номера и результаты ручной проверки.", false) {
+            Button(onClick = onClear, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF45232B), contentColor = Red), shape = RoundedCornerShape(12.dp)) {
+                Icon(Icons.Outlined.DeleteOutline, null); Spacer(Modifier.width(8.dp)); Text("Удалить историю")
+            }
+        }
+        OutlinedButton(onClick = onBack, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(13.dp)) { Text("Назад", color = TextMain) }
+    }
+}
+
+@Composable
+private fun FeatureCard(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, description: String, active: Boolean, controls: @Composable () -> Unit) {
+    Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Panel), border = androidx.compose.foundation.BorderStroke(1.dp, Border)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(if (active) TealDark else PanelRaised), contentAlignment = Alignment.Center) {
+                    Icon(icon, null, tint = if (active) Teal else TextSoft, modifier = Modifier.size(21.dp))
+                }
+                Spacer(Modifier.width(11.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(title, color = TextMain, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    Text(if (active) "Включено" else "Не включено", color = if (active) Teal else TextSoft, fontSize = 11.sp)
+                }
+                if (active) Icon(Icons.Outlined.CheckCircle, null, tint = Teal, modifier = Modifier.size(20.dp))
+            }
+            Text(description, color = TextSoft, fontSize = 12.sp, lineHeight = 18.sp)
+            controls()
+        }
+    }
+}
+
+@Composable
+private fun EventCard(event: ScanEvent, onMarkSpam: () -> Unit) {
+    val accent = when (event.level) { "high" -> Red; "medium", "unknown" -> Amber; else -> Teal }
+    Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = Panel), border = androidx.compose.foundation.BorderStroke(1.dp, Border)) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(30.dp).clip(CircleShape).background(accent.copy(alpha = .15f)), contentAlignment = Alignment.Center) {
+                    Icon(when (event.kind) {
+                        "call" -> Icons.Outlined.Call
+                        "file" -> Icons.Outlined.InsertDriveFile
+                        "link" -> Icons.Outlined.Security
+                        else -> Icons.Outlined.Sms
+                    }, null, tint = accent, modifier = Modifier.size(17.dp))
+                }
+                Spacer(Modifier.width(9.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(event.title, color = TextMain, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    Text("${event.source} · ${DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(event.createdAt))}", color = TextSoft, fontSize = 10.sp)
+                }
+                Text(when (event.level) { "high" -> "РИСК"; "medium" -> "ВНИМАНИЕ"; else -> "НЕИЗВЕСТНО" }, color = accent, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+            }
+            if (event.content.isNotBlank()) Text(event.content, color = TextSoft, fontSize = 12.sp, lineHeight = 17.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
+            if (event.kind == "call" && event.verdict != "spam") {
+                Text("Пометить этот номер как спам", color = Teal, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable(onClick = onMarkSpam))
+            }
+        }
+    }
+}
+
+@Composable
+private fun MetricCard(modifier: Modifier, icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, status: String, active: Boolean) {
+    Card(modifier, shape = RoundedCornerShape(17.dp), colors = CardDefaults.cardColors(containerColor = Panel), border = androidx.compose.foundation.BorderStroke(1.dp, Border)) {
+        Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Icon(icon, null, tint = if (active) Teal else TextSoft, modifier = Modifier.size(20.dp))
+            Text(title, color = TextSoft, fontSize = 10.sp)
+            Text(status, color = if (active) Teal else TextMain, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+private fun ToggleRow(label: String, checked: Boolean, onChecked: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(label, color = TextMain, fontSize = 12.sp, lineHeight = 17.sp, modifier = Modifier.weight(1f).padding(end = 10.dp))
+        Switch(checked, onCheckedChange = onChecked, colors = SwitchDefaults.colors(checkedThumbColor = Ink, checkedTrackColor = Teal, uncheckedThumbColor = TextSoft, uncheckedTrackColor = PanelRaised))
+    }
+}
+
+@Composable
+private fun ActionButton(label: String, onClick: () -> Unit) {
+    Button(onClick, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), colors = ButtonDefaults.buttonColors(containerColor = Teal, contentColor = Ink)) {
+        Text(label, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun AssessmentLine(assessment: RiskAssessment) {
+    val accent = when (assessment.level) { "high" -> Red; "medium", "unknown" -> Amber; else -> Teal }
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(accent.copy(alpha = .09f)).padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Text(assessment.title, color = accent, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+        assessment.reasons.forEach { Text("• $it", color = TextSoft, fontSize = 11.sp, lineHeight = 16.sp) }
+        Text("Предварительный анализ, не гарантия безопасности.", color = TextSoft, fontSize = 10.sp)
+    }
+}
+
+@Composable
+private fun FileAssessmentCard(assessment: FileAssessment) {
+    val accent = when (assessment.level) { "high" -> Red; "medium", "unknown" -> Amber; else -> Teal }
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(accent.copy(alpha = .09f)).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(assessment.title, color = accent, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+        Text(assessment.name, color = TextMain, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        assessment.reasons.forEach { Text("• $it", color = TextSoft, fontSize = 11.sp, lineHeight = 16.sp) }
+        Text("Это локальный анализ признаков, а не антивирусная проверка. Отсутствие найденных признаков не доказывает, что файл безопасен.", color = TextSoft, fontSize = 10.sp, lineHeight = 15.sp)
+        assessment.sha256?.let { Text("SHA-256  $it", color = TextSoft, fontSize = 8.sp, lineHeight = 12.sp) }
+    }
+}
+
+@Composable
+private fun ScreenTitle(title: String, subtitle: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Text(title, color = TextMain, fontSize = 23.sp, fontWeight = FontWeight.ExtraBold)
+        Text(subtitle, color = TextSoft, fontSize = 12.sp, lineHeight = 17.sp)
+    }
+}
+
+@Composable
+private fun StatusChip(label: String) {
+    Row(Modifier.clip(CircleShape).background(TealDark.copy(alpha = .75f)).padding(horizontal = 10.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(6.dp).clip(CircleShape).background(Teal)); Spacer(Modifier.width(6.dp))
+        Text(label, color = Teal, fontSize = 8.sp, fontWeight = FontWeight.Bold, letterSpacing = .5.sp)
+    }
+}
+
+@Composable
+private fun Bullet(text: String) {
+    Row(verticalAlignment = Alignment.Top) {
+        Text("•", color = Teal, fontSize = 14.sp); Spacer(Modifier.width(8.dp))
+        Text(text, color = TextSoft, fontSize = 12.sp, lineHeight = 18.sp)
+    }
+}
+
+@Composable
+private fun EmptyState(text: String) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Panel).padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Icon(Icons.Outlined.Security, null, tint = Teal, modifier = Modifier.size(31.dp))
+        Text(text, color = TextSoft, fontSize = 12.sp, lineHeight = 18.sp)
+    }
+}

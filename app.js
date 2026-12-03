@@ -125,19 +125,20 @@ $("#link-form").addEventListener("submit", async (event) => {
   const result = assessUrl($("#url-input").value);
   const output = $("#link-result");
   if (result.error) return renderResult(output, "warn", "Нужна ссылка", result.error);
-  if (!result.onlineEligible) {
-    return renderResult(output, result.level, result.title, result.reasons, result.meta);
-  }
-
-  const button = $("#link-form .scan-button");
-  button.disabled = true;
-  button.firstChild.textContent = "Проверяем… ";
   const localRisk = result.level === "warn" || result.level === "danger";
   const summary = (onlineMessage) => [
     localRisk ? "Локальная проверка обнаружила подозрительные признаки." : "Локальная проверка не обнаружила подозрительных признаков.",
     onlineMessage,
     "Отсутствие совпадений не гарантирует безопасность сайта."
   ];
+  if (!result.onlineEligible) {
+    return renderResult(output, localRisk ? result.level : "unknown", "Локальная проверка завершена",
+      summary("Онлайн-проверка базы угроз не выполнена."));
+  }
+
+  const button = $("#link-form .scan-button");
+  button.disabled = true;
+  button.firstChild.textContent = "Проверяем… ";
   try {
     const apiUrl = location.hostname.endsWith(".github.io")
       ? "https://scamguard-site.pages.dev/api/check-url"
